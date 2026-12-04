@@ -253,6 +253,29 @@ class ProfilesService {
     await _supabase.from('profiles').delete().eq('id', id);
   }
 
+  /// Kiểm tra tài khoản hiện tại đã có hồ sơ đăng ký trong `public.profiles` chưa
+  /// (KHÔNG tự động tạo mới — dùng để chặn đăng nhập Google khi chưa đăng ký).
+  Future<UserProfile?> getRegisteredProfileForCurrentUser() async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return null;
+    final row = await _supabase
+        .from('profiles')
+        .select()
+        .eq('id', user.id)
+        .maybeSingle();
+    return row == null ? null : UserProfile.fromMap(row);
+  }
+
+  /// Dọn dẹp tài khoản OAuth chưa đăng ký vừa sinh tự động khi người dùng
+  /// bấm "Đăng nhập với Google" nhưng chưa từng đăng ký tài khoản.
+  Future<void> abortUnregisteredOAuthSignIn() async {
+    try {
+      await _supabase.rpc('abort_unregistered_oauth_signin');
+    } catch (_) {
+      // Bỏ qua nếu RPC chưa được chạy trên Supabase SQL Editor.
+    }
+  }
+
   /// Gọi RPC `sync_initial_profile` để đảm bảo bản ghi `public.profiles` tồn tại
   /// và đồng bộ vai trò ban đầu (kể cả khi đăng ký bằng Google OAuth).
   Future<UserProfile?> syncInitialProfile({

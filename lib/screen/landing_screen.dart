@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 /// - Hero banner xanh đậm: "Ôn đúng chỗ hổng." + nút "Bắt đầu" & "Thi thử".
 /// - Mục "Tính năng chính" (3 thẻ: Thi Tập trung, Năng lực lớp, Hỏi đáp duyệt).
 /// - Mục "Đánh giá" (3 thẻ phản hồi từ sinh viên).
-class LandingScreen extends StatelessWidget {
+class LandingScreen extends StatefulWidget {
   const LandingScreen({super.key});
 
   static const _bgSurface = Color(0xFFF7F8F7);
@@ -17,6 +17,47 @@ class LandingScreen extends StatelessWidget {
   static const _textPrimary = Color(0xFF111827);
   static const _textMuted = Color(0xFF6B7280);
   static const _cardBorder = Color(0xFFE2E8E4);
+
+  @override
+  State<LandingScreen> createState() => _LandingScreenState();
+}
+
+class _LandingScreenState extends State<LandingScreen> {
+  static const _scrollTransitionDistance = 80.0;
+  static const _forestGreen = LandingScreen._forestGreen;
+  static const _limeAccent = LandingScreen._limeAccent;
+  static const _textPrimary = LandingScreen._textPrimary;
+  static const _textMuted = LandingScreen._textMuted;
+  static const _cardBorder = LandingScreen._cardBorder;
+
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0.0);
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final t = (_scrollController.offset / _scrollTransitionDistance).clamp(
+      0.0,
+      1.0,
+    );
+    if ((t - _scrollProgress.value).abs() > 0.005 || t == 0.0 || t == 1.0) {
+      _scrollProgress.value = t;
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
+    _scrollProgress.dispose();
+    super.dispose();
+  }
 
   void _openQuickTrial(BuildContext context) {
     unawaited(
@@ -37,24 +78,25 @@ class LandingScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: _buildTopHeader(context),
-      backgroundColor: _bgSurface,
+      backgroundColor: LandingScreen._bgSurface,
       body: SafeArea(
         child: SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // _buildTopHeader(context),
-                  // const SizedBox(height: 20),
-                  _buildHeroBanner(context),
-                  const SizedBox(height: 28),
-                  _buildFeaturesSection(context),
-                  const SizedBox(height: 28),
-                  _buildTestimonialsSection(context),
-                ],
+          controller: _scrollController,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeroBanner(context),
+                    const SizedBox(height: 28),
+                    _buildFeaturesSection(context),
+                    const SizedBox(height: 28),
+                    _buildTestimonialsSection(context),
+                  ],
+                ),
               ),
             ),
           ),
@@ -68,22 +110,43 @@ class LandingScreen extends StatelessWidget {
 
     return PreferredSize(
       preferredSize: Size.fromHeight(68 + topInset),
-      child: ColoredBox(
-        color: _appBar,
+      child: ValueListenableBuilder<double>(
+        valueListenable: _scrollProgress,
+        builder: (context, progress, child) {
+          final currentColor = Color.lerp(
+            LandingScreen._bgSurface,
+            LandingScreen._appBar,
+            progress,
+          )!;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: currentColor,
+              border: Border(
+                bottom: BorderSide(
+                  color: LandingScreen._cardBorder.withValues(alpha: progress),
+                ),
+              ),
+            ),
+            child: child,
+          );
+        },
         child: SafeArea(
           bottom: false,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 960),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: [
                     Container(
                       width: 36,
                       height: 36,
                       decoration: BoxDecoration(
-                        color: _forestGreen,
+                        color: LandingScreen._forestGreen,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       alignment: Alignment.center,
@@ -104,7 +167,7 @@ class LandingScreen extends StatelessWidget {
                         'Methus',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: _textPrimary,
+                          color: LandingScreen._textPrimary,
                           fontSize: 22,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.4,
@@ -114,7 +177,7 @@ class LandingScreen extends StatelessWidget {
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         backgroundColor: Colors.white,
-                        foregroundColor: _textPrimary,
+                        foregroundColor: LandingScreen._textPrimary,
                         side: const BorderSide(color: Color(0xFFD5DDD8)),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 18,
@@ -128,7 +191,7 @@ class LandingScreen extends StatelessWidget {
                       child: const Text(
                         'Đăng nhập',
                         style: TextStyle(
-                          fontSize: 18,
+                          fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
                       ),

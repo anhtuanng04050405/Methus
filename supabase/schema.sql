@@ -15,6 +15,7 @@ DROP FUNCTION IF EXISTS public.sync_profile_student_code() CASCADE;
 DROP FUNCTION IF EXISTS public.set_updated_at() CASCADE;
 DROP FUNCTION IF EXISTS public.guard_submission_fields() CASCADE;
 DROP FUNCTION IF EXISTS public.sync_initial_profile(TEXT, TEXT) CASCADE;
+DROP FUNCTION IF EXISTS public.abort_unregistered_oauth_signin() CASCADE;
 DROP FUNCTION IF EXISTS public.add_student_to_class_by_code(UUID, VARCHAR) CASCADE;
 DROP FUNCTION IF EXISTS public.add_student_to_class_by_code(UUID, TEXT) CASCADE;
 DROP FUNCTION IF EXISTS public.current_user_role() CASCADE;
@@ -202,18 +203,30 @@ CREATE TRIGGER trg_profiles_sync_student_code
     BEFORE INSERT OR UPDATE ON public.profiles
     FOR EACH ROW EXECUTE FUNCTION public.sync_profile_student_code();
 
--- 5.3. Trigger tự động tạo profile khi người dùng đăng ký qua Supabase Auth
+-- 5.3. Trigger tự động tạo profile khi người dùng ĐĂNG KÝ qua Email/Password
+-- Lưu ý: Với Google OAuth, KHÔNG tự tạo profile ở bước đăng nhập nếu chưa qua bước Đăng ký
+-- (ứng dụng sẽ gọi `sync_initial_profile` chỉ khi người dùng ở tab Đăng ký).
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public
 AS $$
 DECLARE
+    v_provider TEXT;
+    v_registered_flag BOOLEAN;
     v_role VARCHAR(20);
     v_full_name VARCHAR(150);
     v_avatar_url TEXT;
     v_email VARCHAR(255);
 BEGIN
+    v_provider := LOWER(COALESCE(NEW.raw_app_meta_data->>'provider', 'email'));
+    v_registered_flag := COALESCE((NEW.raw_user_meta_data->>'registered_in_app')::BOOLEAN, false);
+
+    -- Nếu đăng nhập OAuth (Google) lần đầu mà chưa bấm Đăng ký tài khoản -> không tự tạo profile
+    IF v_provider <> 'email' AND NOT v_registered_flag THEN
+        RETURN NEW;
+    END IF;
+
     v_role := LOWER(NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data->>'role', '')), ''));
     IF v_role IS NULL OR v_role NOT IN ('student', 'lecturer', 'admin') THEN
         v_role := 'student';
@@ -456,6 +469,18 @@ BEGIN
         )
         RETURNING * INTO v_profile;
 
+        BEGIN
+            UPDATE auth.users
+            SET raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::jsonb)
+                || jsonb_build_object(
+                    'role', v_profile.role,
+                    'registered_in_app', true
+                )
+            WHERE id = v_uid;
+        EXCEPTION WHEN insufficient_privilege THEN
+            NULL;
+        END;
+
         RETURN jsonb_build_object('success', true, 'profile', to_jsonb(v_profile));
     END IF;
 
@@ -482,7 +507,10 @@ BEGIN
             BEGIN
                 UPDATE auth.users
                 SET raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::jsonb)
-                    || jsonb_build_object('role', v_requested_role)
+                    || jsonb_build_object(
+                        'role', v_requested_role,
+                        'registered_in_app', true
+                    )
                 WHERE id = v_uid;
             EXCEPTION WHEN insufficient_privilege THEN
                 -- Bỏ qua nếu môi trường giới hạn quyền ghi trực tiếp lên auth.users
@@ -492,6 +520,41 @@ BEGIN
     END IF;
 
     RETURN jsonb_build_object('success', true, 'profile', to_jsonb(v_profile));
+END;
+$$;
+
+-- 7.1b. Dọn dẹp phiên Google OAuth chưa đăng ký khi người dùng bấm Đăng nhập bằng Google
+CREATE OR REPLACE FUNCTION public.abort_unregistered_oauth_signin()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+    v_uid UUID := auth.uid();
+BEGIN
+    IF v_uid IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'UNAUTHENTICATED');
+    END IF;
+
+    -- Chỉ xoá tài khoản vừa sinh tự động bởi OAuth (< 2 phút) chưa có dữ liệu học tập
+    IF NOT EXISTS (SELECT 1 FROM public.classes WHERE lecturer_id = v_uid)
+       AND NOT EXISTS (SELECT 1 FROM public.class_students WHERE student_id = v_uid)
+       AND NOT EXISTS (SELECT 1 FROM public.submissions WHERE student_id = v_uid)
+    THEN
+        DELETE FROM public.profiles
+        WHERE id = v_uid
+          AND created_at >= NOW() - INTERVAL '2 minutes';
+
+        BEGIN
+            DELETE FROM auth.users
+            WHERE id = v_uid
+              AND created_at >= NOW() - INTERVAL '2 minutes';
+        EXCEPTION WHEN insufficient_privilege THEN
+            NULL;
+        END;
+    END IF;
+
+    RETURN jsonb_build_object('success', true);
 END;
 $$;
 
@@ -708,6 +771,7 @@ GRANT EXECUTE ON FUNCTION public.is_lecturer_of_my_class(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_assignment_lecturer(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_enrolled_in_assignment(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sync_initial_profile(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.abort_unregistered_oauth_signin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.add_student_to_class_by_code(UUID, TEXT) TO authenticated;
 
 -- ============================================================================

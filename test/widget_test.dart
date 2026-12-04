@@ -78,6 +78,7 @@ final _fakeSession = {
 
 class _MockSupabaseServer {
   final List<http.Request> requests = [];
+  bool simulateUnregisteredProfile = false;
 
   http.Client get client => MockClient((request) async {
     requests.add(request);
@@ -96,6 +97,9 @@ class _MockSupabaseServer {
 
     if (path.endsWith('/recover') || path.endsWith('/otp')) {
       return jsonResponse({});
+    }
+    if (path.contains('/rest/v1/rpc/abort_unregistered_oauth_signin')) {
+      return jsonResponse({'success': true});
     }
     if (path.contains('/rest/v1/rpc/sync_initial_profile')) {
       final body = request.body.isEmpty
@@ -132,6 +136,21 @@ class _MockSupabaseServer {
       return jsonResponse({'success': false, 'error': 'STUDENT_NOT_FOUND'});
     }
     if (path.contains('/rest/v1/profiles')) {
+      if (simulateUnregisteredProfile) {
+        if (expectsSingle) {
+          return http.Response(
+            jsonEncode({
+              'code': 'PGRST116',
+              'details': 'The result contains 0 rows',
+              'message': 'JSON object requested, multiple (or no) rows returned',
+            }),
+            406,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return jsonResponse([]);
+      }
       final profileRow = {
         'id': _studentId,
         'email': 'tester@gmail.com',
@@ -223,6 +242,7 @@ class _MockSupabaseServer {
 
   void reset() {
     requests.clear();
+    simulateUnregisteredProfile = false;
   }
 }
 
@@ -261,7 +281,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Methus'), findsOneWidget);
-    expect(find.text('Ôn đúng\nchỗ hổng.'), findsOneWidget);
+    expect(find.text('Ôn đúng chỗ hổng.'), findsOneWidget);
     expect(find.text('Bắt đầu'), findsOneWidget);
     expect(find.text('Thi thử'), findsOneWidget);
     expect(find.text('Tính năng chính'), findsOneWidget);
@@ -272,43 +292,60 @@ void main() {
 
     expect(SupabaseConfig.isConfigured, isTrue);
     expect(find.textContaining('Chưa cấu hình'), findsNothing);
-    expect(find.text('Vai trò tài khoản'), findsOneWidget);
-    expect(find.text('Sinh viên'), findsOneWidget);
-    expect(find.text('Giảng viên'), findsOneWidget);
+    // Ở tab Đăng nhập không hiển thị bộ chọn vai trò tài khoản.
+    expect(find.text('Vai trò tài khoản'), findsNothing);
     expect(find.text('Đăng nhập'), findsWidgets);
     expect(find.text('Quên mật khẩu?'), findsOneWidget);
     expect(find.text('Tiếp tục với Google (Gmail)'), findsOneWidget);
+    expect(
+      find.textContaining('Lưu ý: Đăng nhập Google chỉ áp dụng'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('blocks sign-in and shows AuthErrorScreen on role mismatch', (
+  testWidgets('blocks student from accessing lecturer route (/gv) with AuthErrorScreen', (
     tester,
   ) async {
-    await tester.pumpWidget(const DemoApp(initialRouteOverride: '/dang-nhap'));
-    await tester.pumpAndSettle();
-
-    // Chọn vai trò Giảng viên trong khi tài khoản trong DB là Sinh viên.
-    await tester.tap(find.text('Giảng viên'));
-    await tester.pumpAndSettle();
-
-    final loc = ViSupabaseAuthLocalizations();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, loc.enterEmail),
-      'tester@gmail.com',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, loc.enterPassword),
-      'secret123',
+    await Supabase.instance.client.auth.signInWithPassword(
+      email: 'tester@gmail.com',
+      password: 'secret123',
     );
 
-    final signInBtn = find.widgetWithText(ElevatedButton, loc.signIn);
-    await tester.ensureVisible(signInBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(signInBtn);
+    await tester.pumpWidget(const DemoApp(initialRouteOverride: '/gv'));
     await tester.pumpAndSettle();
 
     expect(find.byType(AuthErrorScreen), findsOneWidget);
     expect(find.text('Lỗi Xác thực / Sai quyền'), findsOneWidget);
     expect(find.text('Về Đăng nhập'), findsOneWidget);
+  });
+
+  testWidgets('blocks Google sign-in when Google account has not registered yet', (
+    tester,
+  ) async {
+    _mockServer.simulateUnregisteredProfile = true;
+
+    await tester.pumpWidget(const DemoApp(initialRouteOverride: '/dang-nhap'));
+    await tester.pumpAndSettle();
+
+    // Giả lập sự kiện đăng nhập Google OAuth cho tài khoản chưa từng đăng ký.
+    await Supabase.instance.client.auth.signInWithIdToken(
+      provider: OAuthProvider.google,
+      idToken: 'fake-google-id-token',
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      _mockServer.requests.any(
+        (r) =>
+            r.url.path.contains('/rest/v1/rpc/abort_unregistered_oauth_signin'),
+      ),
+      isTrue,
+    );
+    expect(
+      find.textContaining('Tài khoản Google này chưa được đăng ký'),
+      findsWidgets,
+    );
+    expect(Supabase.instance.client.auth.currentSession, isNull);
   });
 
   testWidgets('allows sign up with student role and opens student dashboard with MSSV', (
@@ -323,28 +360,27 @@ void main() {
     await tester.tap(toggleBtn);
     await tester.pumpAndSettle();
 
-    expect(find.text('Đăng ký tài khoản'), findsOneWidget);
+    expect(find.text('Tạo tài khoản'), findsOneWidget);
     expect(find.text('Họ và tên'), findsOneWidget);
 
-    final loc = ViSupabaseAuthLocalizations();
     await tester.enterText(
-      find.widgetWithText(TextFormField, loc.enterEmail),
+      find.byKey(const ValueKey('fullNameField')),
+      'Nguyen Van A',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('emailField')),
       'tester@gmail.com',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, loc.enterPassword),
+      find.byKey(const ValueKey('passwordField')),
       'secret123',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, loc.confirmPassword),
+      find.byKey(const ValueKey('confirmPasswordField')),
       'secret123',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Họ và tên'),
-      'Nguyen Van A',
     );
 
-    final signUpBtn = find.widgetWithText(ElevatedButton, loc.signUp);
+    final signUpBtn = find.byKey(const ValueKey('primaryAuthSubmitButton'));
     await tester.ensureVisible(signUpBtn);
     await tester.pumpAndSettle();
     await tester.tap(signUpBtn);
@@ -383,7 +419,7 @@ void main() {
     expect(find.text('Tiếp tục với Google (Gmail)'), findsNothing);
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, loc.enterEmail),
+      find.byKey(const ValueKey('emailField')),
       'tester@gmail.com',
     );
     final sendResetBtn = find.text(loc.sendPasswordReset);
@@ -397,15 +433,15 @@ void main() {
     expect(find.text(loc.changePassword), findsOneWidget);
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, loc.enterOtpCode),
+      find.byKey(const ValueKey('otpField')),
       '123456',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, loc.enterNewPassword),
+      find.byKey(const ValueKey('newPasswordField')),
       'newpass123',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, loc.confirmPassword),
+      find.byKey(const ValueKey('confirmNewPasswordField')),
       'newpass123',
     );
 
