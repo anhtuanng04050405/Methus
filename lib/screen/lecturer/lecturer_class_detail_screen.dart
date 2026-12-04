@@ -1,18 +1,21 @@
 import 'dart:async';
 
+import 'package:demo_app/screen/methus_floating_nav_bar.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/class_students_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/learning_hub_store.dart';
+import 'package:demo_app/utils/student_excel_parser.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Màn hình chi tiết lớp học của Giảng viên (`/gv/lop`):
-/// - Tab 1: Quản lý sinh viên trong lớp — thêm bằng MSSV (`add_student_to_class_by_code`),
-///   tìm & chọn từ danh sách sinh viên (`profiles`), xoá hoặc khôi phục sinh viên.
+/// - Tab 1: Quản lý sinh viên trong lớp — nhập danh sách MSSV từ file Excel (`.xlsx`),
+///   tải file mẫu, tìm & chọn từ danh sách sinh viên (`profiles`), xoá hoặc khôi phục sinh viên.
 /// - Tab 2: Quản lý bài tập (`assignments`) & xem/chấm bài nộp (`submissions`).
 /// - Tab 3: Phân tích năng lực lớp & gợi ý kiến thức trọng tâm.
 class LecturerClassDetailScreen extends StatefulWidget {
@@ -24,6 +27,8 @@ class LecturerClassDetailScreen extends StatefulWidget {
     this.assignmentsService,
     this.submissionsService,
     this.profilesService,
+    this.onPickStudentExcelFile,
+    this.onSaveTemplateFile,
   });
 
   final ClassModel classModel;
@@ -32,29 +37,36 @@ class LecturerClassDetailScreen extends StatefulWidget {
   final AssignmentsService? assignmentsService;
   final SubmissionsService? submissionsService;
   final ProfilesService? profilesService;
+  final Future<({String name, Uint8List bytes})?> Function()?
+      onPickStudentExcelFile;
+  final Future<bool> Function(Uint8List bytes, String fileName)?
+      onSaveTemplateFile;
+
+  static const String sampleExcelAssetPath = 'lib/assets/lecture_mssv.xlsx';
+  static const String sampleExcelFileName = 'lecture_mssv.xlsx';
 
   @override
   State<LecturerClassDetailScreen> createState() =>
       _LecturerClassDetailScreenState();
 }
 
-class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen> {
   late final ClassStudentsService _classStudentsService;
   late final AssignmentsService _assignmentsService;
   late final SubmissionsService _submissionsService;
   late final ProfilesService _profilesService;
 
-  final _studentCodeCtrl = TextEditingController();
-  final _addStudentFormKey = GlobalKey<FormState>();
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
 
+  int _selectedTab = 0;
   List<ClassStudentModel> _allEnrollments = [];
   List<AssignmentModel> _assignments = [];
   List<SubmissionModel> _allSubmissions = [];
   bool _isLoading = true;
-  bool _isAddingStudent = false;
+  bool _isImportingExcel = false;
+  bool _isDownloadingTemplate = false;
+  int _importProcessed = 0;
+  int _importTotal = 0;
 
   List<ClassStudentModel> get _activeStudents =>
       _allEnrollments.where((e) => e.isActive).toList();
@@ -65,13 +77,6 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    _tabController.addListener(() {
-      if (_scrollProgress.value != 0) {
-        _scrollProgress.value = 0;
-      }
-      if (mounted) setState(() {});
-    });
     _classStudentsService =
         widget.classStudentsService ?? ClassStudentsService();
     _assignmentsService = widget.assignmentsService ?? AssignmentsService();
@@ -82,8 +87,6 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
 
   @override
   void dispose() {
-    _tabController.dispose();
-    _studentCodeCtrl.dispose();
     _scrollProgress.dispose();
     super.dispose();
   }
@@ -124,37 +127,235 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
     }
   }
 
-  Future<void> _addStudentByCode() async {
-    if (!_addStudentFormKey.currentState!.validate()) return;
-    setState(() => _isAddingStudent = true);
+  Future<void> _importStudentsFromExcel() async {
+    if (_isImportingExcel) return;
+
+    ({String name, Uint8List bytes})? picked;
     try {
-      final result = await _classStudentsService.addStudentByCode(
-        classId: widget.classModel.id,
-        studentCode: _studentCodeCtrl.text,
-      );
-      if (!mounted) return;
-      if (result.success) {
-        _studentCodeCtrl.clear();
-        final name = result.student?.fullName ?? 'sinh viên';
-        final code = result.student?.studentCodeText;
-        final msg = result.alreadyEnrolled
-            ? '$name${code != null ? ' ($code)' : ''} đã có trong lớp học này.'
-            : result.reactivated
-            ? 'Đã khôi phục $name vào lớp.'
-            : 'Đã thêm $name vào lớp.';
-        showInfoSnackBar(context, msg);
-        await _loadData();
+      if (widget.onPickStudentExcelFile != null) {
+        picked = await widget.onPickStudentExcelFile!();
       } else {
+        final file = await FilePicker.pickFile(
+          dialogTitle: 'Chọn file Excel danh sách MSSV (.xlsx)',
+          type: FileType.custom,
+          allowedExtensions: const ['xlsx'],
+        );
+        if (file != null) {
+          final bytes = await file.readAsBytes();
+          picked = (name: file.name, bytes: bytes);
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        showErrorMessageSnackBar(context, 'Không thể mở file Excel: $error');
+      }
+      return;
+    }
+
+    if (picked == null || !mounted) return;
+
+    final List<String> studentCodes;
+    try {
+      studentCodes = parseStudentCodesFromXlsx(picked.bytes);
+    } on FormatException catch (error) {
+      if (mounted) showErrorMessageSnackBar(context, error.message);
+      return;
+    } catch (error) {
+      if (mounted) {
+        showErrorMessageSnackBar(context, 'Lỗi đọc file Excel: $error');
+      }
+      return;
+    }
+
+    if (studentCodes.isEmpty) {
+      if (mounted) {
         showErrorMessageSnackBar(
           context,
-          result.errorMessage ?? 'Không thể thêm sinh viên.',
+          'Không tìm thấy mã số sinh viên hợp lệ nào trong file "${picked.name}".',
+        );
+      }
+      return;
+    }
+
+    setState(() {
+      _isImportingExcel = true;
+      _importProcessed = 0;
+      _importTotal = studentCodes.length;
+    });
+
+    var addedCount = 0;
+    var reactivatedCount = 0;
+    var alreadyCount = 0;
+    final failedEntries = <({String code, String reason})>[];
+
+    try {
+      for (final code in studentCodes) {
+        try {
+          final result = await _classStudentsService.addStudentByCode(
+            classId: widget.classModel.id,
+            studentCode: code,
+          );
+          if (result.success) {
+            if (result.alreadyEnrolled) {
+              alreadyCount++;
+            } else if (result.reactivated) {
+              reactivatedCount++;
+            } else {
+              addedCount++;
+            }
+          } else {
+            failedEntries.add((
+              code: code,
+              reason: result.errorMessage ?? 'Không tìm thấy sinh viên.',
+            ));
+          }
+        } catch (error) {
+          failedEntries.add((code: code, reason: error.toString()));
+        }
+
+        if (mounted) {
+          setState(() => _importProcessed++);
+        }
+      }
+
+      if (!mounted) return;
+      await _loadData();
+      if (!mounted) return;
+
+      setState(() {
+        _isImportingExcel = false;
+        _importProcessed = 0;
+        _importTotal = 0;
+      });
+
+      final totalSuccess = addedCount + reactivatedCount;
+      if (failedEntries.isEmpty) {
+        final summaryParts = <String>[
+          if (totalSuccess > 0) 'đã thêm $totalSuccess sinh viên',
+          if (alreadyCount > 0) '$alreadyCount sinh viên đã có trong lớp',
+        ];
+        final summary = summaryParts.isEmpty
+            ? 'Đã xử lý ${studentCodes.length} MSSV từ "${picked.name}".'
+            : 'Nhập "${picked.name}" thành công: ${summaryParts.join(', ')}.';
+        showInfoSnackBar(context, summary);
+      } else {
+        await _showImportSummaryDialog(
+          fileName: picked.name,
+          totalCount: studentCodes.length,
+          addedCount: totalSuccess,
+          alreadyCount: alreadyCount,
+          failedEntries: failedEntries,
+        );
+      }
+    } finally {
+      if (mounted && _isImportingExcel) {
+        setState(() {
+          _isImportingExcel = false;
+          _importProcessed = 0;
+          _importTotal = 0;
+        });
+      }
+    }
+  }
+
+  Future<void> _downloadSampleTemplate() async {
+    if (_isDownloadingTemplate) return;
+    setState(() => _isDownloadingTemplate = true);
+    try {
+      final data = await DefaultAssetBundle.of(context).load(
+        LecturerClassDetailScreen.sampleExcelAssetPath,
+      );
+      final bytes = data.buffer.asUint8List();
+
+      bool saved;
+      if (widget.onSaveTemplateFile != null) {
+        saved = await widget.onSaveTemplateFile!(
+          bytes,
+          LecturerClassDetailScreen.sampleExcelFileName,
+        );
+      } else {
+        final uri = await FilePicker.saveFile(
+          fileName: LecturerClassDetailScreen.sampleExcelFileName,
+          bytes: bytes,
+          mimeType:
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        );
+        saved = uri != null;
+      }
+
+      if (mounted && saved) {
+        showInfoSnackBar(
+          context,
+          'Đã tải file mẫu ${LecturerClassDetailScreen.sampleExcelFileName}.',
         );
       }
     } catch (error) {
-      if (mounted) showErrorMessageSnackBar(context, error);
+      if (mounted) {
+        showErrorMessageSnackBar(context, 'Không thể tải file mẫu: $error');
+      }
     } finally {
-      if (mounted) setState(() => _isAddingStudent = false);
+      if (mounted) setState(() => _isDownloadingTemplate = false);
     }
+  }
+
+  Future<void> _showImportSummaryDialog({
+    required String fileName,
+    required int totalCount,
+    required int addedCount,
+    required int alreadyCount,
+    required List<({String code, String reason})> failedEntries,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Kết quả nhập danh sách MSSV'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'File: $fileName',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text('• Tổng MSSV đọc được: $totalCount'),
+              Text('• Đã thêm vào lớp: $addedCount'),
+              if (alreadyCount > 0) Text('• Đã có trong lớp: $alreadyCount'),
+              Text('• Không thành công: ${failedEntries.length}'),
+              const SizedBox(height: 12),
+              const Text(
+                'Chi tiết MSSV lỗi:',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              for (final item in failedEntries.take(15))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    '• ${item.code}: ${item.reason}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFFB91C1C),
+                    ),
+                  ),
+                ),
+              if (failedEntries.length > 15)
+                Text(
+                  '... và ${failedEntries.length - 15} MSSV khác.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Đóng'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openStudentPickerDialog() async {
@@ -274,42 +475,14 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isAssignmentsTab = _tabController.index == 1;
+    final isAssignmentsTab = _selectedTab == 1;
     final cls = widget.classModel;
-
-    final tabBar = TabBar(
-      controller: _tabController,
-      indicatorColor: _MethusClassAppBar._forestGreen,
-      indicatorWeight: 2.5,
-      labelColor: _MethusClassAppBar._forestGreen,
-      unselectedLabelColor: _MethusClassAppBar._textMuted,
-      dividerColor: _MethusClassAppBar._cardBorder,
-      labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-      unselectedLabelStyle: const TextStyle(
-        fontWeight: FontWeight.w500,
-        fontSize: 13,
-      ),
-      tabs: [
-        Tab(
-          icon: const Icon(Icons.people_outline),
-          text: 'Sinh viên (${_activeStudents.length})',
-        ),
-        Tab(
-          icon: const Icon(Icons.assignment_outlined),
-          text: 'Bài tập (${_assignments.length})',
-        ),
-        const Tab(
-          icon: Icon(Icons.insights_outlined),
-          text: 'Năng lực lớp',
-        ),
-      ],
-    );
 
     return Scaffold(
       backgroundColor: _MethusClassAppBar._bgSurface,
+      extendBody: true,
       appBar: _MethusClassAppBar(
         classModel: cls,
-        tabBar: tabBar,
         scrollProgress: _scrollProgress,
       ),
       floatingActionButton: isAssignmentsTab
@@ -319,12 +492,39 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
               label: const Text('Tạo bài tập'),
             )
           : null,
+      bottomNavigationBar: MethusFloatingNavBar(
+        selectedIndex: _selectedTab,
+        onDestinationSelected: (index) {
+          if (_selectedTab == index) return;
+          if (_scrollProgress.value != 0) {
+            _scrollProgress.value = 0;
+          }
+          setState(() => _selectedTab = index);
+        },
+        items: [
+          MethusNavItem(
+            icon: Icons.people_outline,
+            selectedIcon: Icons.people,
+            label: 'Sinh viên (${_activeStudents.length})',
+          ),
+          MethusNavItem(
+            icon: Icons.assignment_outlined,
+            selectedIcon: Icons.assignment,
+            label: 'Bài tập (${_assignments.length})',
+          ),
+          const MethusNavItem(
+            icon: Icons.insights_outlined,
+            selectedIcon: Icons.insights,
+            label: 'Năng lực lớp',
+          ),
+        ],
+      ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : NotificationListener<ScrollNotification>(
               onNotification: _handleScrollNotification,
-              child: TabBarView(
-                controller: _tabController,
+              child: IndexedStack(
+                index: _selectedTab,
                 children: [
                   _buildStudentsTab(),
                   _buildAssignmentsTab(),
@@ -343,80 +543,204 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
     return RefreshIndicator(
       onRefresh: _loadData,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _addStudentFormKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: _MethusClassAppBar._cardBorder),
+            ),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Thêm sinh viên vào lớp bằng MSSV',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                    Expanded(
+                      child: Text(
+                        'Thêm sinh viên vào lớp bằng MSSV',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: _MethusClassAppBar._textPrimary,
                         ),
-                        OutlinedButton.icon(
-                          onPressed: _openStudentPickerDialog,
-                          icon: const Icon(Icons.search_rounded, size: 18),
-                          label: const Text('Tìm SV'),
-                        ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _studentCodeCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Nhập MSSV (VD: 100001)',
-                              prefixIcon: Icon(Icons.badge_outlined),
-                            ),
-                            validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (!RegExp(r'^[0-9]+$').hasMatch(trimmed)) {
-                                return 'MSSV chỉ gồm chữ số (VD: 100001)';
-                              }
-                              return null;
-                            },
-                            onFieldSubmitted: (_) =>
-                                unawaited(_addStudentByCode()),
-                          ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _isImportingExcel
+                          ? null
+                          : _openStudentPickerDialog,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _MethusClassAppBar._forestGreen,
+                        side: const BorderSide(
+                          color: _MethusClassAppBar._cardBorder,
                         ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          height: 54,
-                          child: FilledButton.icon(
-                            onPressed: _isAddingStudent
-                                ? null
-                                : _addStudentByCode,
-                            icon: _isAddingStudent
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.person_add_alt_1),
-                            label: const Text('Thêm'),
-                          ),
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                      ],
+                      ),
+                      icon: const Icon(Icons.search_rounded, size: 18),
+                      label: const Text(
+                        'Tìm SV',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 14),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Material(
+                          color: const Color(0xFFEDF6ED),
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: _isImportingExcel
+                                ? null
+                                : _importStudentsFromExcel,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: const Color(0xFFB7D8BA),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: _MethusClassAppBar._forestGreen,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: _isImportingExcel
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.upload_file_rounded,
+                                            color: Colors.white,
+                                            size: 20,
+                                          ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Nhập danh sách lớp bằng mã số sinh viên',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color:
+                                                _MethusClassAppBar._forestGreen,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.25,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          _isImportingExcel
+                                              ? 'Đang nhập $_importProcessed/$_importTotal MSSV...'
+                                              : 'Chọn file Excel (.xlsx)',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color:
+                                                _MethusClassAppBar._textMuted,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Material(
+                        color: const Color(0xFFF7F9F7),
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: _isDownloadingTemplate
+                              ? null
+                              : _downloadSampleTemplate,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 96),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _MethusClassAppBar._cardBorder,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_isDownloadingTemplate)
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: _MethusClassAppBar._forestGreen,
+                                    ),
+                                  )
+                                else
+                                  const Icon(
+                                    Icons.download_rounded,
+                                    color: _MethusClassAppBar._forestGreen,
+                                    size: 20,
+                                  ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Tải file mẫu',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: _MethusClassAppBar._forestGreen,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
@@ -432,7 +756,7 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
               child: Padding(
                 padding: EdgeInsets.all(24),
                 child: Text(
-                  'Chưa có sinh viên nào trong lớp.\nNhập MSSV hoặc nhấn "Tìm SV" để thêm sinh viên.',
+                  'Chưa có sinh viên nào trong lớp.\nNhập file Excel MSSV hoặc nhấn "Tìm SV" để thêm sinh viên.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -513,7 +837,7 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
     return RefreshIndicator(
       onRefresh: _loadData,
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
         itemCount: _assignments.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
@@ -573,7 +897,7 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
     final wrongTopics = LearningHubStore.instance.wrongQuestions;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       children: [
         Card(
           child: Padding(
@@ -1208,12 +1532,10 @@ class _MethusClassAppBar extends StatelessWidget
     implements PreferredSizeWidget {
   const _MethusClassAppBar({
     required this.classModel,
-    required this.tabBar,
     required this.scrollProgress,
   });
 
   final ClassModel classModel;
-  final TabBar tabBar;
   final ValueListenable<double> scrollProgress;
 
   static const _bgSurface = Color(0xFFF7F8F7);
@@ -1226,8 +1548,7 @@ class _MethusClassAppBar extends StatelessWidget
   static const double _topRowHeight = 68;
 
   @override
-  Size get preferredSize =>
-      Size.fromHeight(_topRowHeight + tabBar.preferredSize.height);
+  Size get preferredSize => const Size.fromHeight(_topRowHeight);
 
   @override
   Widget build(BuildContext context) {
@@ -1236,98 +1557,92 @@ class _MethusClassAppBar extends StatelessWidget
 
     final content = SafeArea(
       bottom: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            height: _topRowHeight,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Quay lại',
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(
-                          Icons.arrow_back_rounded,
-                          color: _textPrimary,
-                        ),
-                        visualDensity: VisualDensity.compact,
+      child: SizedBox(
+        height: _topRowHeight,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Quay lại',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: _textPrimary,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  const SizedBox(width: 2),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: _forestGreen,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      'm',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        fontFamily: 'serif',
+                        height: 1,
                       ),
-                      const SizedBox(width: 2),
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: _forestGreen,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text(
-                          'm',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
-                            fontFamily: 'serif',
-                            height: 1,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Methus',
+                    style: TextStyle(
+                      color: _textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          classModel.codeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            color: _textPrimary,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Methus',
-                        style: TextStyle(
-                          color: _textPrimary,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            color: _textMuted,
+                            fontSize: 12,
+                            height: 1.15,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              classModel.codeLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                color: _textPrimary,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                                height: 1.15,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitleText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                color: _textMuted,
-                                fontSize: 12,
-                                height: 1.15,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
-          tabBar,
-        ],
+        ),
       ),
     );
 
@@ -1336,7 +1651,17 @@ class _MethusClassAppBar extends StatelessWidget
       child: content,
       builder: (context, progress, child) {
         final currentColor = Color.lerp(_bgSurface, _appBar, progress)!;
-        return Material(color: currentColor, child: child);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: currentColor,
+            border: Border(
+              bottom: BorderSide(
+                color: _cardBorder.withValues(alpha: progress),
+              ),
+            ),
+          ),
+          child: child,
+        );
       },
     );
   }

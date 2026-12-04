@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:demo_app/config/supabase_config.dart';
 import 'package:demo_app/l10n/vi_supabase_auth_localizations.dart';
@@ -14,6 +15,7 @@ import 'package:demo_app/services/courses_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/learning_hub_store.dart';
+import 'package:demo_app/utils/student_excel_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -119,7 +121,9 @@ class _MockSupabaseServer {
     }
     if (path.contains('/rest/v1/rpc/add_student_to_class_by_code')) {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      if (body['p_student_code'] == '100001') {
+      final code = body['p_student_code']?.toString() ?? '';
+      const validCodes = {'100001', '100050', '100047', '100022', '100036'};
+      if (validCodes.contains(code)) {
         return jsonResponse({
           'success': true,
           'already_enrolled': false,
@@ -129,7 +133,7 @@ class _MockSupabaseServer {
             'full_name': 'Nguyen Van A',
             'email': 'tester@gmail.com',
             'role': 'student',
-            'student_code': 100001,
+            'student_code': int.parse(code),
           },
         });
       }
@@ -560,21 +564,63 @@ void main() {
     expect(find.text('LOP-001'), findsOneWidget);
     expect(find.textContaining('GT01 - Giai tich 1'), findsOneWidget);
     expect(find.text('Thêm sinh viên vào lớp bằng MSSV'), findsOneWidget);
+    expect(find.text('Nhập danh sách lớp bằng mã số sinh viên'), findsOneWidget);
+    expect(find.text('Tải file mẫu'), findsOneWidget);
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Nhập MSSV (VD: 100001)'),
-      '100001',
+    final sampleBytes = File('lib/assets/lecture_mssv.xlsx').readAsBytesSync();
+    expect(
+      parseStudentCodesFromXlsx(sampleBytes),
+      equals(['100050', '100047', '100022', '100036']),
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Thêm'));
+
+    String? savedTemplateName;
+    await tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        home: LecturerClassDetailScreen(
+          classModel: const ClassModel(
+            id: _classId,
+            classCode: 1,
+            courseId: _courseId,
+            lecturerId: _lecturerId,
+            name: 'GT01 - Giai tich 1',
+            semester: '2026-1',
+            status: 'active',
+          ),
+          lecturerProfile: lecturer,
+          onPickStudentExcelFile: () async =>
+              (name: 'lecture_mssv.xlsx', bytes: sampleBytes),
+          onSaveTemplateFile: (bytes, fileName) async {
+            expect(bytes, isNotEmpty);
+            savedTemplateName = fileName;
+            return true;
+          },
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(
-      _mockServer.requests.any(
-        (r) => r.url.path.contains('/rest/v1/rpc/add_student_to_class_by_code'),
-      ),
-      isTrue,
+    await tester.tap(find.text('Tải file mẫu'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
-    expect(find.text('Đã thêm Nguyen Van A vào lớp.'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(savedTemplateName, 'lecture_mssv.xlsx');
+
+    await tester.tap(find.text('Nhập danh sách lớp bằng mã số sinh viên'));
+    await tester.pumpAndSettle();
+
+    final addRpcCalls = _mockServer.requests
+        .where(
+          (r) =>
+              r.url.path.contains('/rest/v1/rpc/add_student_to_class_by_code'),
+        )
+        .toList();
+    expect(addRpcCalls, hasLength(4));
+    expect(
+      find.textContaining('Nhập "lecture_mssv.xlsx" thành công: đã thêm 4 sinh viên.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('lecturer screen creates a class without controller dispose crash', (
