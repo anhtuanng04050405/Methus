@@ -549,12 +549,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('GT01 - Giai tich 1 - Giai tich 1'), findsOneWidget);
+    expect(find.text('LOP-001 - Giai tich 1'), findsOneWidget);
 
-    await tester.tap(find.text('GT01 - Giai tich 1 - Giai tich 1'));
+    await tester.tap(find.text('LOP-001 - Giai tich 1'));
     await tester.pumpAndSettle();
 
     expect(find.byType(LecturerClassDetailScreen), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+    expect(find.text('Methus'), findsOneWidget);
+    expect(find.text('LOP-001'), findsOneWidget);
+    expect(find.textContaining('GT01 - Giai tich 1'), findsOneWidget);
     expect(find.text('Thêm sinh viên vào lớp bằng MSSV'), findsOneWidget);
 
     await tester.enterText(

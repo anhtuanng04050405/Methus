@@ -7,6 +7,7 @@ import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/learning_hub_store.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Màn hình chi tiết lớp học của Giảng viên (`/gv/lop`):
@@ -47,6 +48,7 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
 
   final _studentCodeCtrl = TextEditingController();
   final _addStudentFormKey = GlobalKey<FormState>();
+  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
 
   List<ClassStudentModel> _allEnrollments = [];
   List<AssignmentModel> _assignments = [];
@@ -65,6 +67,9 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
+      if (_scrollProgress.value != 0) {
+        _scrollProgress.value = 0;
+      }
       if (mounted) setState(() {});
     });
     _classStudentsService =
@@ -79,6 +84,7 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
   void dispose() {
     _tabController.dispose();
     _studentCodeCtrl.dispose();
+    _scrollProgress.dispose();
     super.dispose();
   }
 
@@ -257,47 +263,54 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
     );
   }
 
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final progress = (notification.metrics.pixels / 80).clamp(0.0, 1.0);
+    if ((progress - _scrollProgress.value).abs() > 0.01) {
+      _scrollProgress.value = progress;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAssignmentsTab = _tabController.index == 1;
     final cls = widget.classModel;
 
+    final tabBar = TabBar(
+      controller: _tabController,
+      indicatorColor: _MethusClassAppBar._forestGreen,
+      indicatorWeight: 2.5,
+      labelColor: _MethusClassAppBar._forestGreen,
+      unselectedLabelColor: _MethusClassAppBar._textMuted,
+      dividerColor: _MethusClassAppBar._cardBorder,
+      labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+      unselectedLabelStyle: const TextStyle(
+        fontWeight: FontWeight.w500,
+        fontSize: 13,
+      ),
+      tabs: [
+        Tab(
+          icon: const Icon(Icons.people_outline),
+          text: 'Sinh viên (${_activeStudents.length})',
+        ),
+        Tab(
+          icon: const Icon(Icons.assignment_outlined),
+          text: 'Bài tập (${_assignments.length})',
+        ),
+        const Tab(
+          icon: Icon(Icons.insights_outlined),
+          text: 'Năng lực lớp',
+        ),
+      ],
+    );
+
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(cls.name),
-            Text(
-              '${cls.codeLabel} • HK ${cls.semester}${cls.course != null ? ' • ${cls.course!.name}' : ''}',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Tải lại',
-            onPressed: _isLoading ? null : _loadData,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: [
-            Tab(
-              icon: const Icon(Icons.people_outline),
-              text: 'Sinh viên (${_activeStudents.length})',
-            ),
-            Tab(
-              icon: const Icon(Icons.assignment_outlined),
-              text: 'Bài tập (${_assignments.length})',
-            ),
-            const Tab(
-              icon: Icon(Icons.insights_outlined),
-              text: 'Năng lực lớp',
-            ),
-          ],
-        ),
+      backgroundColor: _MethusClassAppBar._bgSurface,
+      appBar: _MethusClassAppBar(
+        classModel: cls,
+        tabBar: tabBar,
+        scrollProgress: _scrollProgress,
       ),
       floatingActionButton: isAssignmentsTab
           ? FloatingActionButton.extended(
@@ -308,13 +321,16 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
           : null,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabController,
-              children: [
-                _buildStudentsTab(),
-                _buildAssignmentsTab(),
-                _buildAnalyticsTab(),
-              ],
+          : NotificationListener<ScrollNotification>(
+              onNotification: _handleScrollNotification,
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  _buildStudentsTab(),
+                  _buildAssignmentsTab(),
+                  _buildAnalyticsTab(),
+                ],
+              ),
             ),
     );
   }
@@ -1184,6 +1200,144 @@ class _GradeSubmissionDialogState extends State<_GradeSubmissionDialog> {
           child: const Text('Lưu điểm'),
         ),
       ],
+    );
+  }
+}
+
+class _MethusClassAppBar extends StatelessWidget
+    implements PreferredSizeWidget {
+  const _MethusClassAppBar({
+    required this.classModel,
+    required this.tabBar,
+    required this.scrollProgress,
+  });
+
+  final ClassModel classModel;
+  final TabBar tabBar;
+  final ValueListenable<double> scrollProgress;
+
+  static const _bgSurface = Color(0xFFF7F8F7);
+  static const _appBar = Color(0xFFDBEDDB);
+  static const _forestGreen = Color(0xFF1B3B2E);
+  static const _textPrimary = Color(0xFF111827);
+  static const _textMuted = Color(0xFF6B7280);
+  static const _cardBorder = Color(0xFFE2E8E4);
+
+  static const double _topRowHeight = 68;
+
+  @override
+  Size get preferredSize =>
+      Size.fromHeight(_topRowHeight + tabBar.preferredSize.height);
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitleText =
+        '${classModel.name} • HK ${classModel.semester}${classModel.course != null ? ' • ${classModel.course!.name}' : ''}';
+
+    final content = SafeArea(
+      bottom: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: _topRowHeight,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Quay lại',
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(
+                          Icons.arrow_back_rounded,
+                          color: _textPrimary,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      const SizedBox(width: 2),
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: _forestGreen,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          'm',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            fontFamily: 'serif',
+                            height: 1,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Methus',
+                        style: TextStyle(
+                          color: _textPrimary,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              classModel.codeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                color: _textPrimary,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                height: 1.15,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitleText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                color: _textMuted,
+                                fontSize: 12,
+                                height: 1.15,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          tabBar,
+        ],
+      ),
+    );
+
+    return ValueListenableBuilder<double>(
+      valueListenable: scrollProgress,
+      child: content,
+      builder: (context, progress, child) {
+        final currentColor = Color.lerp(_bgSurface, _appBar, progress)!;
+        return Material(color: currentColor, child: child);
+      },
     );
   }
 }
