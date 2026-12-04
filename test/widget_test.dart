@@ -5,8 +5,12 @@ import 'package:demo_app/config/supabase_config.dart';
 import 'package:demo_app/l10n/vi_supabase_auth_localizations.dart';
 import 'package:demo_app/main.dart';
 import 'package:demo_app/screen/auth_error_screen.dart';
+import 'package:demo_app/screen/lecturer/lecturer_assignment_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_class_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_home_screen.dart';
+import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
+import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
+import 'package:demo_app/screen/student/student_class_detail_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/class_students_service.dart';
@@ -14,6 +18,7 @@ import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/courses_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
+import 'package:demo_app/utils/exam_session_docx_parser.dart';
 import 'package:demo_app/utils/learning_hub_store.dart';
 import 'package:demo_app/utils/student_excel_parser.dart';
 import 'package:flutter/material.dart';
@@ -771,4 +776,280 @@ void main() {
     expect(assignments.single.codeLabel, 'BT-001');
     expect(submissions.single.score, 9.5);
   });
+
+  testWidgets(
+    'lecturer assignment detail screen imports cauhoi_mau.docx and views student submission',
+    (tester) async {
+      final docxBytes = File('lib/assets/cauhoi_mau.docx').readAsBytesSync();
+      final parsedQuestions = parseQuestionsFromDocx(docxBytes);
+      expect(parsedQuestions, hasLength(2));
+      expect(parsedQuestions[0].correctLabel, 'C');
+      expect(parsedQuestions[1].correctLabel, 'A');
+
+      String? savedDocxTemplate;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LecturerAssignmentDetailScreen(
+            assignment: const AssignmentModel(
+              id: _assignmentId,
+              assignmentCode: 1,
+              classId: _classId,
+              title: 'Đề ôn Giải tích 1',
+              maxScore: 10,
+            ),
+            onPickDocxFile: () async =>
+                (name: 'cauhoi_mau.docx', bytes: docxBytes),
+            onSaveDocxTemplate: (bytes, fileName) async {
+              expect(bytes, isNotEmpty);
+              savedDocxTemplate = fileName;
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kíp thi'), findsOneWidget);
+      expect(find.textContaining('Bài nộp của học sinh'), findsOneWidget);
+      expect(find.text('Thời gian mở kíp thi'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Tải file mẫu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tải file mẫu'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(savedDocxTemplate, 'cauhoi_mau.docx');
+
+      await tester.ensureVisible(
+        find.text('Nhập đề trắc nghiệm từ file Word'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nhập đề trắc nghiệm từ file Word'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Danh sách câu hỏi (2)'));
+      expect(find.text('Danh sách câu hỏi (2)'), findsOneWidget);
+      expect(
+        _mockServer.requests.any(
+          (r) =>
+              r.method == 'PATCH' &&
+              r.url.path.contains('/rest/v1/assignments'),
+        ),
+        isTrue,
+      );
+
+      await tester.tap(find.textContaining('Bài nộp của học sinh'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Xem bài làm'), findsOneWidget);
+      await tester.tap(find.text('Xem bài làm'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Bai lam cua em'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'student exam enforces window, single attempt, auto-grading, review, and auto-submit on timeout',
+    (tester) async {
+      final docxBytes = File('lib/assets/cauhoi_mau.docx').readAsBytesSync();
+      final questions = parseQuestionsFromDocx(docxBytes);
+      final now = DateTime.now();
+
+      final closedConfig = AssignmentExamConfig(
+        openAt: now.subtract(const Duration(hours: 3)),
+        closeAt: now.subtract(const Duration(hours: 1)),
+        durationMinutes: 30,
+        questions: questions,
+      );
+      final openConfig = AssignmentExamConfig(
+        openAt: now.subtract(const Duration(minutes: 15)),
+        closeAt: now.add(const Duration(hours: 1)),
+        durationMinutes: 30,
+        questions: questions,
+      );
+
+      final fakeAssignments = _FakeAssignmentsService([
+        AssignmentModel(
+          id: 'closed-exam',
+          assignmentCode: 1,
+          classId: _classId,
+          title: 'Đề đã đóng',
+          description: closedConfig.encodeDescription(),
+          maxScore: 10,
+        ),
+        AssignmentModel(
+          id: 'open-exam',
+          assignmentCode: 2,
+          classId: _classId,
+          title: 'Đề đang mở',
+          description: openConfig.encodeDescription(),
+          maxScore: 10,
+        ),
+      ]);
+      final fakeSubmissions = _FakeSubmissionsService();
+
+      const student = UserProfile(
+        id: _studentId,
+        email: 'sv@gmail.com',
+        fullName: 'Nguyen Van A',
+        role: 'student',
+        studentCode: 100001,
+      );
+      const cls = ClassModel(
+        id: _classId,
+        classCode: 1,
+        lecturerId: _lecturerId,
+        name: 'IT1',
+        semester: '20261',
+        status: 'active',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StudentClassDetailScreen(
+            classModel: cls,
+            studentProfile: student,
+            assignmentsService: fakeAssignments,
+            submissionsService: fakeSubmissions,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Kíp đã đóng -> nút Làm bài đầu tiên bị vô hiệu hoá; kíp đang mở -> nút thứ 2 bật.
+      final startButtons = tester
+          .widgetList<FilledButton>(
+            find.widgetWithText(FilledButton, 'Làm bài'),
+          )
+          .toList();
+      expect(startButtons, hasLength(2));
+      expect(startButtons[0].onPressed, isNull);
+      expect(startButtons[1].onPressed, isNotNull);
+
+      // Nhấn Làm bài ở kíp đang mở -> chuyển sang trang làm bài.
+      await tester.tap(find.widgetWithText(FilledButton, 'Làm bài').at(1));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentExamTakingScreen), findsOneWidget);
+
+      // Chọn đúng Câu 1 (C) và sai Câu 2 (B) -> điểm tự động 5.0 / 10.0.
+      await tester.tap(find.text('C. Phương án 3').first);
+      await tester.pump();
+      await tester.tap(find.text('B. Phương án 2').last);
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('submitExamButton')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Nộp bài').last);
+      await tester.pumpAndSettle();
+
+      // Tự động chuyển sang trang kết quả & xem lại bài làm.
+      expect(find.byType(StudentExamResultScreen), findsOneWidget);
+      expect(find.text('5.0 / 10.0'), findsOneWidget);
+      expect(find.text('Đúng 1/2 câu'), findsOneWidget);
+
+      // Quay lại danh sách kíp thi -> chỉ còn nút "Xem bài làm", không được làm lại.
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(OutlinedButton, 'Xem bài làm'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<FilledButton>(
+              find.widgetWithText(FilledButton, 'Làm bài'),
+            )
+            .single
+            .onPressed,
+        isNull,
+      );
+
+      // Kiểm tra tự động thu bài khi hết giờ.
+      final timeoutSubmissions = _FakeSubmissionsService();
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: StudentExamTakingScreen(
+            assignment: const AssignmentModel(
+              id: 'timeout-exam',
+              assignmentCode: 3,
+              classId: _classId,
+              title: 'Đề tự thu bài',
+              maxScore: 10,
+            ),
+            examConfig: openConfig,
+            studentProfile: student,
+            submissionsService: timeoutSubmissions,
+            overrideDurationForTest: const Duration(seconds: 2),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Chọn cả 2 đáp án đúng (C và A), sau đó chờ hết 2 giây.
+      await tester.tap(find.text('C. Phương án 3').first);
+      await tester.pump();
+      await tester.tap(find.text('A. Phương án 1').last);
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StudentExamResultScreen), findsOneWidget);
+      expect(find.text('10.0 / 10.0'), findsOneWidget);
+      expect(
+        find.textContaining('hệ thống đã tự động thu bài'),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _FakeAssignmentsService extends AssignmentsService {
+  _FakeAssignmentsService(this._items);
+
+  final List<AssignmentModel> _items;
+
+  @override
+  Future<List<AssignmentModel>> getByClass(String classId) async => _items;
+}
+
+class _FakeSubmissionsService extends SubmissionsService {
+  final Map<String, SubmissionModel> _byKey = {};
+
+  String _key(String assignmentId, String studentId) =>
+      '$assignmentId::$studentId';
+
+  @override
+  Future<List<SubmissionModel>> getByStudent(String studentId) async =>
+      _byKey.values.where((s) => s.studentId == studentId).toList();
+
+  @override
+  Future<SubmissionModel?> getByAssignmentAndStudent({
+    required String assignmentId,
+    required String studentId,
+  }) async => _byKey[_key(assignmentId, studentId)];
+
+  @override
+  Future<SubmissionModel> create({
+    required String assignmentId,
+    required String studentId,
+    String? fileUrl,
+    String? content,
+  }) async {
+    final k = _key(assignmentId, studentId);
+    if (_byKey.containsKey(k)) {
+      throw Exception('DUPLICATE_SUBMISSION');
+    }
+    final model = SubmissionModel(
+      id: 'sub-${_byKey.length + 1}',
+      assignmentId: assignmentId,
+      studentId: studentId,
+      fileUrl: fileUrl,
+      content: content,
+      submittedAt: DateTime.now(),
+    );
+    _byKey[k] = model;
+    return model;
+  }
 }

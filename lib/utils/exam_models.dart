@@ -1,0 +1,374 @@
+import 'dart:convert';
+
+import 'package:demo_app/services/assignments_service.dart';
+import 'package:demo_app/services/submissions_service.dart';
+
+/// Trạng thái khung thời gian mở kíp thi.
+enum ExamWindowStatus {
+  /// Giảng viên chưa cấu hình đủ thời gian mở (`Từ`) và đóng (`Đến`).
+  notScheduled,
+
+  /// Hiện tại chưa đến thời điểm mở kíp thi.
+  upcoming,
+
+  /// Đang trong khung thời gian mở kíp thi.
+  open,
+
+  /// Đã quá thời gian đóng kíp thi.
+  closed,
+}
+
+/// Một phương án lựa chọn (A, B, C, D...) trong câu hỏi trắc nghiệm.
+class ExamOption {
+  const ExamOption({
+    required this.label,
+    required this.text,
+    this.isCorrect = false,
+  });
+
+  final String label;
+  final String text;
+  final bool isCorrect;
+
+  Map<String, dynamic> toMap() => {
+    'label': label,
+    'text': text,
+    if (isCorrect) 'isCorrect': true,
+  };
+
+  factory ExamOption.fromMap(Map<String, dynamic> map) {
+    return ExamOption(
+      label: map['label']?.toString() ?? '',
+      text: map['text']?.toString() ?? '',
+      isCorrect: map['isCorrect'] == true,
+    );
+  }
+}
+
+/// Một câu hỏi trắc nghiệm đọc từ file `.docx` theo mẫu `cauhoi_mau.docx`.
+class ExamQuestion {
+  const ExamQuestion({
+    required this.number,
+    required this.question,
+    required this.options,
+  });
+
+  final int number;
+  final String question;
+  final List<ExamOption> options;
+
+  String? get correctLabel {
+    for (final opt in options) {
+      if (opt.isCorrect) return opt.label;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toMap() => {
+    'number': number,
+    'question': question,
+    'options': options.map((o) => o.toMap()).toList(),
+  };
+
+  factory ExamQuestion.fromMap(Map<String, dynamic> map) {
+    final rawOptions = map['options'];
+    return ExamQuestion(
+      number: (map['number'] as num?)?.toInt() ?? 1,
+      question: map['question']?.toString() ?? '',
+      options: rawOptions is List
+          ? rawOptions
+                .whereType<Map>()
+                .map((e) => ExamOption.fromMap(Map<String, dynamic>.from(e)))
+                .toList()
+          : const [],
+    );
+  }
+}
+
+/// Kết quả chấm tự động một bài làm trắc nghiệm.
+typedef QuizEvaluationResult = ({
+  int answeredCount,
+  int correctCount,
+  int totalQuestions,
+  double autoScore,
+});
+
+/// Cấu hình kíp thi & đề trắc nghiệm gắn với `AssignmentModel`
+/// (lưu JSON trong `assignments.description` để tương thích 100% với Supabase).
+class AssignmentExamConfig {
+  const AssignmentExamConfig({
+    this.note = '',
+    this.openAt,
+    this.closeAt,
+    this.durationMinutes,
+    this.sourceFileName,
+    this.questions = const [],
+  });
+
+  static const String _envelopeKey = '_methusExamV1';
+  static const int defaultDurationMinutes = 45;
+
+  final String note;
+  final DateTime? openAt;
+  final DateTime? closeAt;
+
+  /// Thời gian làm bài tính bằng phút do giảng viên giao.
+  final int? durationMinutes;
+  final String? sourceFileName;
+  final List<ExamQuestion> questions;
+
+  bool get hasQuestions => questions.isNotEmpty;
+
+  bool get hasFullWindow => openAt != null && closeAt != null;
+
+  /// Số phút làm bài hiệu lực (nếu chưa nhập riêng thì suy ra từ khoảng mở kíp hoặc mặc định 45 phút).
+  int get effectiveDurationMinutes {
+    if (durationMinutes != null && durationMinutes! > 0) {
+      return durationMinutes!;
+    }
+    if (openAt != null && closeAt != null) {
+      final diff = closeAt!.difference(openAt!).inMinutes;
+      if (diff > 0) return diff.clamp(1, 300);
+    }
+    return defaultDurationMinutes;
+  }
+
+  /// Trạng thái khung thời gian mở kíp thi tại thời điểm [now].
+  /// Bắt buộc có cả `openAt` ("Từ") và `closeAt` ("Đến") thì kíp thi mới được coi là đã mở lịch.
+  ExamWindowStatus windowStatusAt(DateTime now) {
+    if (openAt == null || closeAt == null) {
+      return ExamWindowStatus.notScheduled;
+    }
+    if (now.isBefore(openAt!)) {
+      return ExamWindowStatus.upcoming;
+    }
+    if (now.isAfter(closeAt!)) {
+      return ExamWindowStatus.closed;
+    }
+    return ExamWindowStatus.open;
+  }
+
+  /// Kiểm tra học sinh có được phép vào làm bài tại thời điểm [now] hay không.
+  bool isExamOpenAt(DateTime now) =>
+      windowStatusAt(now) == ExamWindowStatus.open;
+
+  /// Tính thời điểm thu bài tối đa khi học sinh bắt đầu làm lúc [startedAt]:
+  /// lấy mốc sớm hơn giữa `startedAt + durationMinutes` và `closeAt`.
+  DateTime computeDeadlineFrom(DateTime startedAt) {
+    final byDuration = startedAt.add(
+      Duration(minutes: effectiveDurationMinutes),
+    );
+    if (closeAt != null && closeAt!.isBefore(byDuration)) {
+      return closeAt!;
+    }
+    return byDuration;
+  }
+
+  AssignmentExamConfig copyWith({
+    String? note,
+    DateTime? openAt,
+    bool clearOpenAt = false,
+    DateTime? closeAt,
+    bool clearCloseAt = false,
+    int? durationMinutes,
+    bool clearDuration = false,
+    String? sourceFileName,
+    List<ExamQuestion>? questions,
+  }) {
+    return AssignmentExamConfig(
+      note: note ?? this.note,
+      openAt: clearOpenAt ? null : (openAt ?? this.openAt),
+      closeAt: clearCloseAt ? null : (closeAt ?? this.closeAt),
+      durationMinutes: clearDuration
+          ? null
+          : (durationMinutes ?? this.durationMinutes),
+      sourceFileName: sourceFileName ?? this.sourceFileName,
+      questions: questions ?? this.questions,
+    );
+  }
+
+  String encodeDescription() {
+    final trimmedNote = note.trim();
+    if (!hasQuestions &&
+        openAt == null &&
+        closeAt == null &&
+        durationMinutes == null) {
+      return trimmedNote;
+    }
+    return jsonEncode({
+      _envelopeKey: 1,
+      if (trimmedNote.isNotEmpty) 'note': trimmedNote,
+      if (openAt != null) 'openAt': openAt!.toUtc().toIso8601String(),
+      if (closeAt != null) 'closeAt': closeAt!.toUtc().toIso8601String(),
+      if (durationMinutes != null && durationMinutes! > 0)
+        'durationMinutes': durationMinutes,
+      if (sourceFileName != null && sourceFileName!.trim().isNotEmpty)
+        'fileName': sourceFileName!.trim(),
+      if (questions.isNotEmpty)
+        'questions': questions.map((q) => q.toMap()).toList(),
+    });
+  }
+
+  factory AssignmentExamConfig.fromAssignment(AssignmentModel assignment) {
+    final raw = assignment.description?.trim() ?? '';
+    if (raw.startsWith('{') && raw.endsWith('}')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded[_envelopeKey] != null) {
+          final map = Map<String, dynamic>.from(decoded);
+          final rawQuestions = map['questions'];
+          final openAt = map['openAt'] == null
+              ? null
+              : DateTime.tryParse(map['openAt'].toString())?.toLocal();
+          final closeAt = map['closeAt'] == null
+              ? assignment.dueDate?.toLocal()
+              : DateTime.tryParse(map['closeAt'].toString())?.toLocal();
+          final durationMinutes = (map['durationMinutes'] as num?)?.toInt();
+          return AssignmentExamConfig(
+            note: map['note']?.toString() ?? '',
+            openAt: openAt,
+            closeAt: closeAt,
+            durationMinutes: durationMinutes,
+            sourceFileName: map['fileName']?.toString(),
+            questions: rawQuestions is List
+                ? rawQuestions
+                      .whereType<Map>()
+                      .map(
+                        (e) =>
+                            ExamQuestion.fromMap(Map<String, dynamic>.from(e)),
+                      )
+                      .toList()
+                : const [],
+          );
+        }
+      } catch (_) {}
+    }
+
+    return AssignmentExamConfig(
+      note: raw,
+      closeAt: assignment.dueDate?.toLocal(),
+    );
+  }
+}
+
+/// Dữ liệu bài làm trắc nghiệm của học sinh lưu trong `submissions.content`.
+class StudentQuizSubmissionData {
+  const StudentQuizSubmissionData({
+    required this.answers,
+    this.note = '',
+    this.autoSubmitted = false,
+    this.startedAt,
+    this.submittedAt,
+    this.autoScore,
+  });
+
+  static const String _envelopeKey = '_methusQuizSubV1';
+
+  /// Map từ số thứ tự câu hỏi (`'1'`, `'2'`...) sang nhãn đáp án đã chọn (`'A'`, `'B'`...).
+  final Map<String, String> answers;
+  final String note;
+  final bool autoSubmitted;
+  final DateTime? startedAt;
+  final DateTime? submittedAt;
+  final double? autoScore;
+
+  String? selectedFor(int questionNumber) => answers['$questionNumber'];
+
+  String encodeContent() {
+    return jsonEncode({
+      _envelopeKey: 1,
+      'answers': answers,
+      if (note.trim().isNotEmpty) 'note': note.trim(),
+      if (autoSubmitted) 'autoSubmitted': true,
+      if (startedAt != null) 'startedAt': startedAt!.toUtc().toIso8601String(),
+      if (submittedAt != null)
+        'submittedAt': submittedAt!.toUtc().toIso8601String(),
+      if (autoScore != null) 'autoScore': autoScore,
+    });
+  }
+
+  static StudentQuizSubmissionData? tryParse(String? rawContent) {
+    final raw = rawContent?.trim() ?? '';
+    if (!raw.startsWith('{') || !raw.endsWith('}')) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map || decoded[_envelopeKey] == null) return null;
+      final rawAnswers = decoded['answers'];
+      final answers = <String, String>{};
+      if (rawAnswers is Map) {
+        for (final entry in rawAnswers.entries) {
+          final key = entry.key.toString().trim();
+          final val = entry.value?.toString().trim().toUpperCase() ?? '';
+          if (key.isNotEmpty && val.isNotEmpty) {
+            answers[key] = val;
+          }
+        }
+      }
+      return StudentQuizSubmissionData(
+        answers: answers,
+        note: decoded['note']?.toString() ?? '',
+        autoSubmitted: decoded['autoSubmitted'] == true,
+        startedAt: decoded['startedAt'] == null
+            ? null
+            : DateTime.tryParse(decoded['startedAt'].toString())?.toLocal(),
+        submittedAt: decoded['submittedAt'] == null
+            ? null
+            : DateTime.tryParse(decoded['submittedAt'].toString())?.toLocal(),
+        autoScore: (decoded['autoScore'] as num?)?.toDouble(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Chấm điểm tự động dựa trên đáp án chuẩn của đề thi và thang điểm [maxScore].
+  QuizEvaluationResult evaluate(
+    List<ExamQuestion> questions, {
+    required double maxScore,
+  }) {
+    if (questions.isEmpty) {
+      return (
+        answeredCount: answers.length,
+        correctCount: 0,
+        totalQuestions: 0,
+        autoScore: autoScore ?? 0,
+      );
+    }
+    var answered = 0;
+    var correct = 0;
+    for (final q in questions) {
+      final picked = selectedFor(q.number)?.toUpperCase();
+      if (picked != null && picked.isNotEmpty) {
+        answered++;
+        final right = q.correctLabel?.toUpperCase();
+        if (right != null && picked == right) {
+          correct++;
+        }
+      }
+    }
+    final rawScore = (correct / questions.length) * maxScore;
+    final roundedScore = double.parse(rawScore.toStringAsFixed(2));
+    return (
+      answeredCount: answered,
+      correctCount: correct,
+      totalQuestions: questions.length,
+      autoScore: roundedScore,
+    );
+  }
+}
+
+/// Lấy điểm hiệu lực của một bài nộp: ưu tiên điểm giảng viên lưu trong DB (`sub.score`),
+/// nếu chưa có thì trả về điểm chấm tự động từ đáp án trắc nghiệm.
+double? resolveSubmissionScore(
+  SubmissionModel sub,
+  AssignmentExamConfig examConfig, {
+  required double maxScore,
+}) {
+  if (sub.score != null) return sub.score;
+  final quiz = StudentQuizSubmissionData.tryParse(sub.content);
+  if (quiz == null) return null;
+  if (examConfig.questions.isNotEmpty) {
+    return quiz.evaluate(examConfig.questions, maxScore: maxScore).autoScore;
+  }
+  return quiz.autoScore;
+}

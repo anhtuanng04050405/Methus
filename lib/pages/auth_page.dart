@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:demo_app/config/supabase_config.dart';
 import 'package:demo_app/pages/home_page.dart';
+import 'package:demo_app/pages/widgets/auth_form_widgets.dart';
 import 'package:demo_app/screen/auth_error_screen.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/utils/auth_error_helper.dart';
@@ -30,7 +31,6 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   static const _bgSurface = Color(0xFFF7F8F7);
-  static const _appBar = Color(0xFFDBEDDB);
   static const _forestGreen = Color(0xFF1B3B2E);
   static const _textPrimary = Color(0xFF111827);
   static const _textMuted = Color(0xFF6B7280);
@@ -471,110 +471,6 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 
-  PreferredSizeWidget _buildTopHeader(BuildContext context) {
-    final topInset = MediaQuery.paddingOf(context).top;
-
-    return PreferredSize(
-      preferredSize: Size.fromHeight(68 + topInset),
-      child: ValueListenableBuilder<double>(
-        valueListenable: _scrollProgress,
-        builder: (context, progress, child) {
-          final currentColor = Color.lerp(_bgSurface, _appBar, progress)!;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: currentColor,
-              border: Border(
-                bottom: BorderSide(
-                  color: _cardBorder.withValues(alpha: progress),
-                ),
-              ),
-            ),
-            child: child,
-          );
-        },
-        child: SafeArea(
-          bottom: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 960),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => _goBackToLanding(context),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: _forestGreen,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            alignment: Alignment.center,
-                            child: const Text(
-                              'm',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: 'serif',
-                                height: 1,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          const Text(
-                            'Methus',
-                            style: TextStyle(
-                              color: _textPrimary,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: _textPrimary,
-                        side: const BorderSide(color: Color(0xFFD5DDD8)),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () => _goBackToLanding(context),
-                      label: const Text(
-                        'Trang chủ',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -582,7 +478,11 @@ class _AuthPageState extends State<AuthPage> {
 
     return Scaffold(
       backgroundColor: _bgSurface,
-      appBar: _buildTopHeader(context),
+      appBar: AuthMethusTopHeader(
+        scrollProgress: _scrollProgress,
+        onBackToLanding: () => _goBackToLanding(context),
+        topInset: MediaQuery.paddingOf(context).top,
+      ),
       body: SafeArea(
         child: Stack(
           children: [
@@ -711,7 +611,28 @@ class _AuthPageState extends State<AuthPage> {
                                 const SizedBox(height: 16),
                               ],
                               if (_isRecoveringPassword)
-                                _buildRecoveryForm()
+                                AuthOtpRecoveryForm(
+                                  emailController: _emailCtrl,
+                                  otpController: _otpCtrl,
+                                  newPasswordController: _newPasswordCtrl,
+                                  confirmNewPasswordController:
+                                      _confirmNewPasswordCtrl,
+                                  emailRegex: _emailRegex,
+                                  isEnteringOtp: _isEnteringOtp,
+                                  isSubmitting: _isSubmitting,
+                                  inputDecorationBuilder:
+                                      _methusInputDecoration,
+                                  onSendOtp: _sendRecoveryOtp,
+                                  onVerifyAndChangePassword:
+                                      _verifyOtpAndChangePassword,
+                                  onBackToSignIn: () {
+                                    _formKey.currentState?.reset();
+                                    setState(() {
+                                      _isRecoveringPassword = false;
+                                      _isEnteringOtp = false;
+                                    });
+                                  },
+                                )
                               else
                                 _buildSignInOrSignUpForm(),
                             ],
@@ -762,14 +683,14 @@ class _AuthPageState extends State<AuthPage> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _AuthUnderlineTab(
+          AuthUnderlineTab(
             key: const ValueKey('signInTabButton'),
             label: 'Đăng nhập',
             selected: _isSigningIn,
             onTap: () => _switchAuthTab(true),
           ),
           const SizedBox(width: 24),
-          _AuthUnderlineTab(
+          AuthUnderlineTab(
             key: const ValueKey('toggleSignInButton'),
             label: 'Đăng ký',
             selected: !_isSigningIn,
@@ -803,7 +724,7 @@ class _AuthPageState extends State<AuthPage> {
           child: Row(
             children: [
               Expanded(
-                child: _RolePillOption(
+                child: RolePillOption(
                   label: 'Sinh viên',
                   icon: Icons.school_outlined,
                   selected: _selectedRole == 'student',
@@ -812,7 +733,7 @@ class _AuthPageState extends State<AuthPage> {
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: _RolePillOption(
+                child: RolePillOption(
                   label: 'Giảng viên',
                   icon: Icons.cast_for_education_outlined,
                   selected: _selectedRole == 'lecturer',
@@ -831,7 +752,7 @@ class _AuthPageState extends State<AuthPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!_isSigningIn) ...[
-          const _FieldLabel('Họ và tên'),
+          const AuthFieldLabel('Họ và tên'),
           const SizedBox(height: 6),
           TextFormField(
             key: const ValueKey('fullNameField'),
@@ -847,7 +768,7 @@ class _AuthPageState extends State<AuthPage> {
           ),
           const SizedBox(height: 14),
         ],
-        const _FieldLabel('Email'),
+        const AuthFieldLabel('Email'),
         const SizedBox(height: 6),
         TextFormField(
           key: const ValueKey('emailField'),
@@ -870,7 +791,7 @@ class _AuthPageState extends State<AuthPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const _FieldLabel('Mật khẩu'),
+            const AuthFieldLabel('Mật khẩu'),
             if (_isSigningIn)
               TextButton(
                 style: TextButton.styleFrom(
@@ -934,7 +855,7 @@ class _AuthPageState extends State<AuthPage> {
         ),
         if (!_isSigningIn) ...[
           const SizedBox(height: 14),
-          const _FieldLabel('Xác nhận mật khẩu'),
+          const AuthFieldLabel('Xác nhận mật khẩu'),
           const SizedBox(height: 6),
           TextFormField(
             key: const ValueKey('confirmPasswordField'),
@@ -1050,243 +971,6 @@ class _AuthPageState extends State<AuthPage> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _buildRecoveryForm() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Nhập email để nhận mã OTP và đặt lại mật khẩu ngay trong ứng dụng.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: _textMuted, fontSize: 13.5),
-        ),
-        const SizedBox(height: 16),
-        const _FieldLabel('Email'),
-        const SizedBox(height: 6),
-        TextFormField(
-          key: const ValueKey('emailField'),
-          controller: _emailCtrl,
-          keyboardType: TextInputType.emailAddress,
-          decoration: _methusInputDecoration(
-            hintText: 'email@university.edu.vn',
-          ),
-          validator: (value) {
-            final trimmed = value?.trim() ?? '';
-            if (trimmed.isEmpty || !_emailRegex.hasMatch(trimmed)) {
-              return 'Vui lòng nhập địa chỉ email hợp lệ';
-            }
-            return null;
-          },
-        ),
-        if (!_isEnteringOtp) ...[
-          const SizedBox(height: 18),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: _forestGreen,
-              foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: _isSubmitting ? null : _sendRecoveryOtp,
-            child: const Text(
-              'Gửi mã OTP đặt lại mật khẩu',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ] else ...[
-          const SizedBox(height: 14),
-          const _FieldLabel('Nhập mã OTP'),
-          const SizedBox(height: 6),
-          TextFormField(
-            key: const ValueKey('otpField'),
-            controller: _otpCtrl,
-            keyboardType: TextInputType.number,
-            decoration: _methusInputDecoration(hintText: '123456'),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Vui lòng nhập mã OTP';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 14),
-          const _FieldLabel('Nhập mật khẩu mới'),
-          const SizedBox(height: 6),
-          TextFormField(
-            key: const ValueKey('newPasswordField'),
-            controller: _newPasswordCtrl,
-            obscureText: true,
-            decoration: _methusInputDecoration(hintText: '••••••••'),
-            validator: (value) {
-              if (value == null || value.length < 6) {
-                return 'Mật khẩu phải có ít nhất 6 ký tự';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 14),
-          const _FieldLabel('Xác nhận mật khẩu'),
-          const SizedBox(height: 6),
-          TextFormField(
-            key: const ValueKey('confirmNewPasswordField'),
-            controller: _confirmNewPasswordCtrl,
-            obscureText: true,
-            decoration: _methusInputDecoration(hintText: '••••••••'),
-            validator: (value) {
-              if (value != _newPasswordCtrl.text) {
-                return 'Mật khẩu xác nhận không khớp';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 18),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: _forestGreen,
-              foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: _isSubmitting ? null : _verifyOtpAndChangePassword,
-            child: const Text(
-              'Đổi mật khẩu',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: _forestGreen),
-          onPressed: () {
-            _formKey.currentState?.reset();
-            setState(() {
-              _isRecoveringPassword = false;
-              _isEnteringOtp = false;
-            });
-          },
-          child: const Text('Quay lại đăng nhập'),
-        ),
-      ],
-    );
-  }
-}
-
-class _FieldLabel extends StatelessWidget {
-  const _FieldLabel(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        color: _AuthPageState._textPrimary,
-        fontSize: 13.5,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-  }
-}
-
-class _AuthUnderlineTab extends StatelessWidget {
-  const _AuthUnderlineTab({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: selected
-                  ? _AuthPageState._forestGreen
-                  : Colors.transparent,
-              width: 2.5,
-            ),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected
-                ? _AuthPageState._forestGreen
-                : _AuthPageState._textPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RolePillOption extends StatelessWidget {
-  const _RolePillOption({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-        decoration: BoxDecoration(
-          color: selected ? _AuthPageState._forestGreen : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 17,
-              color: selected ? Colors.white : _AuthPageState._textPrimary,
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected ? Colors.white : _AuthPageState._textPrimary,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

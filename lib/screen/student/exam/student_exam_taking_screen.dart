@@ -1,0 +1,535 @@
+import 'dart:async';
+
+import 'package:demo_app/screen/methus_subpage_app_bar.dart';
+import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
+import 'package:demo_app/services/assignments_service.dart';
+import 'package:demo_app/services/profiles_service.dart';
+import 'package:demo_app/services/submissions_service.dart';
+import 'package:demo_app/utils/exam_models.dart';
+import 'package:demo_app/utils/ui_feedback.dart';
+import 'package:flutter/material.dart';
+
+/// Trang làm bài thi trắc nghiệm toàn màn hình của Học sinh:
+/// - Chỉ cho phép làm 1 lần trong thời gian mở kíp thi.
+/// - Đếm ngược theo thời gian giảng viên giao (hoặc mốc đóng kíp thi nếu sớm hơn).
+/// - Tự động thu bài ngay khi hết giờ hoặc khi học sinh bấm "Nộp bài".
+/// - Sau khi nộp tự động chấm điểm và chuyển sang [StudentExamResultScreen].
+class StudentExamTakingScreen extends StatefulWidget {
+  const StudentExamTakingScreen({
+    super.key,
+    required this.assignment,
+    required this.examConfig,
+    required this.studentProfile,
+    this.submissionsService,
+    this.overrideDurationForTest,
+  });
+
+  final AssignmentModel assignment;
+  final AssignmentExamConfig examConfig;
+  final UserProfile studentProfile;
+  final SubmissionsService? submissionsService;
+
+  /// Tuỳ chọn chỉ dùng cho kiểm thử tự động để mô phỏng hết giờ nhanh.
+  final Duration? overrideDurationForTest;
+
+  @override
+  State<StudentExamTakingScreen> createState() =>
+      _StudentExamTakingScreenState();
+}
+
+class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
+  late final SubmissionsService _submissionsService;
+  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
+  final Map<String, String> _answers = {};
+
+  late final DateTime _startedAt;
+  late final DateTime _deadline;
+  Timer? _countdownTimer;
+  int _remainingSeconds = 0;
+  bool _isSubmitting = false;
+  bool _hasSubmitted = false;
+  bool _isConfirmDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _submissionsService = widget.submissionsService ?? SubmissionsService();
+    _startedAt = DateTime.now();
+    _deadline = widget.overrideDurationForTest != null
+        ? _startedAt.add(widget.overrideDurationForTest!)
+        : widget.examConfig.computeDeadlineFrom(_startedAt);
+    _remainingSeconds = _deadline
+        .difference(DateTime.now())
+        .inSeconds
+        .clamp(0, 86400);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_verifyEligibilityAndStartTimer());
+    });
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    _scrollProgress.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verifyEligibilityAndStartTimer() async {
+    final now = DateTime.now();
+    if (widget.overrideDurationForTest == null &&
+        !widget.examConfig.isExamOpenAt(now)) {
+      if (!mounted) return;
+      showErrorMessageSnackBar(
+        context,
+        'Kíp thi hiện không trong thời gian mở. Không thể làm bài.',
+      );
+      Navigator.of(context).pop();
+      return;
+    }
+
+    // Kiểm tra học sinh đã nộp bài từ trước chưa (đảm bảo chỉ được làm 1 lần).
+    try {
+      final existing = await _submissionsService.getByAssignmentAndStudent(
+        assignmentId: widget.assignment.id,
+        studentId: widget.studentProfile.id,
+      );
+      if (!mounted) return;
+      if (existing != null) {
+        _hasSubmitted = true;
+        await Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => StudentExamResultScreen(
+              assignment: widget.assignment,
+              examConfig: widget.examConfig,
+              submission: existing,
+            ),
+          ),
+        );
+        return;
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    if (_remainingSeconds <= 0) {
+      unawaited(_submitExam(autoSubmitted: true));
+      return;
+    }
+
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _hasSubmitted) {
+        timer.cancel();
+        return;
+      }
+      final byWallClock = _deadline.difference(DateTime.now()).inSeconds;
+      final ticked = _remainingSeconds - 1;
+      final left = byWallClock < ticked ? byWallClock : ticked;
+      if (left <= 0) {
+        timer.cancel();
+        setState(() => _remainingSeconds = 0);
+        if (_isConfirmDialogOpen && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(false);
+        }
+        unawaited(_submitExam(autoSubmitted: true));
+      } else {
+        setState(() => _remainingSeconds = left);
+      }
+    });
+  }
+
+  String _formatCountdown(int totalSeconds) {
+    final safe = totalSeconds < 0 ? 0 : totalSeconds;
+    final hours = safe ~/ 3600;
+    final minutes = (safe % 3600) ~/ 60;
+    final seconds = safe % 60;
+    final mm = minutes.toString().padLeft(2, '0');
+    final ss = seconds.toString().padLeft(2, '0');
+    if (hours > 0) {
+      final hh = hours.toString().padLeft(2, '0');
+      return '$hh:$mm:$ss';
+    }
+    return '$mm:$ss';
+  }
+
+  Future<void> _confirmAndSubmit() async {
+    if (_isSubmitting || _hasSubmitted) return;
+    final total = widget.examConfig.questions.length;
+    final answered = _answers.length;
+    final unanswered = total - answered;
+
+    _isConfirmDialogOpen = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Xác nhận nộp bài'),
+        content: Text(
+          unanswered > 0
+              ? 'Bạn đã chọn $answered/$total câu (còn $unanswered câu chưa chọn).\n'
+                    'Lưu ý: Mỗi học sinh chỉ được làm 1 lần duy nhất. Bạn có chắc chắn muốn nộp bài?'
+              : 'Bạn đã hoàn thành $answered/$total câu.\n'
+                    'Lưu ý: Mỗi học sinh chỉ được làm 1 lần duy nhất. Xác nhận nộp bài ngay?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Làm tiếp'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: MethusSubpageAppBar.forestGreen,
+            ),
+            child: const Text('Nộp bài'),
+          ),
+        ],
+      ),
+    );
+    _isConfirmDialogOpen = false;
+
+    if (confirmed == true && mounted) {
+      await _submitExam(autoSubmitted: false);
+    }
+  }
+
+  Future<void> _submitExam({required bool autoSubmitted}) async {
+    if (_isSubmitting || _hasSubmitted) return;
+    _countdownTimer?.cancel();
+    setState(() => _isSubmitting = true);
+
+    final questions = widget.examConfig.questions;
+    final now = DateTime.now();
+    final draft = StudentQuizSubmissionData(answers: _answers);
+    final eval = draft.evaluate(questions, maxScore: widget.assignment.maxScore);
+    final finalData = StudentQuizSubmissionData(
+      answers: Map<String, String>.from(_answers),
+      autoSubmitted: autoSubmitted,
+      startedAt: _startedAt,
+      submittedAt: now,
+      autoScore: eval.autoScore,
+    );
+
+    try {
+      SubmissionModel saved;
+      try {
+        saved = await _submissionsService.create(
+          assignmentId: widget.assignment.id,
+          studentId: widget.studentProfile.id,
+          content: finalData.encodeContent(),
+        );
+      } catch (_) {
+        // Nếu đã tồn tại bản ghi (ràng buộc uq_assignment_student), lấy lại bài đã nộp.
+        final existing = await _submissionsService.getByAssignmentAndStudent(
+          assignmentId: widget.assignment.id,
+          studentId: widget.studentProfile.id,
+        );
+        if (existing == null) rethrow;
+        saved = existing;
+      }
+
+      if (!mounted) return;
+      _hasSubmitted = true;
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => StudentExamResultScreen(
+            assignment: widget.assignment,
+            examConfig: widget.examConfig,
+            submission: saved,
+            justSubmitted: true,
+            autoSubmitted: autoSubmitted,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      showErrorMessageSnackBar(context, 'Không thể nộp bài: $error');
+    }
+  }
+
+  Future<void> _handleBackAttempt() async {
+    if (_isSubmitting || _hasSubmitted) return;
+    final shouldSubmitAndLeave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Đang trong thời gian làm bài'),
+        content: const Text(
+          'Nếu rời trang làm bài ngay bây giờ, hệ thống sẽ thu bài hiện tại của bạn (vì mỗi học sinh chỉ được làm 1 lần). Bạn muốn nộp bài hay tiếp tục làm?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Tiếp tục làm bài'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+            ),
+            child: const Text('Nộp bài & Thoát'),
+          ),
+        ],
+      ),
+    );
+    if (shouldSubmitAndLeave == true && mounted) {
+      await _submitExam(autoSubmitted: false);
+    }
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final progress = (notification.metrics.pixels / 80).clamp(0.0, 1.0);
+    if ((progress - _scrollProgress.value).abs() > 0.01) {
+      _scrollProgress.value = progress;
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final questions = widget.examConfig.questions;
+    final isUrgent = _remainingSeconds <= 60;
+
+    return PopScope(
+      canPop: _hasSubmitted,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          unawaited(_handleBackAttempt());
+        }
+      },
+      child: Scaffold(
+        backgroundColor: MethusSubpageAppBar.bgSurface,
+        appBar: MethusSubpageAppBar(
+          title: widget.assignment.codeLabel,
+          subtitle: widget.assignment.title,
+          scrollProgress: _scrollProgress,
+          onBack: _handleBackAttempt,
+          trailingWidget: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: isUrgent
+                      ? const Color(0xFFFEE2E2)
+                      : const Color(0xFFEDF6ED),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isUrgent
+                        ? const Color(0xFFFCA5A5)
+                        : const Color(0xFFB7D8BA),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.timer_outlined,
+                      size: 16,
+                      color: isUrgent
+                          ? const Color(0xFFB91C1C)
+                          : MethusSubpageAppBar.forestGreen,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _formatCountdown(_remainingSeconds),
+                      key: const ValueKey('examCountdownText'),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        color: isUrgent
+                            ? const Color(0xFFB91C1C)
+                            : MethusSubpageAppBar.forestGreen,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                key: const ValueKey('submitExamButton'),
+                onPressed: _isSubmitting ? null : _confirmAndSubmit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: MethusSubpageAppBar.forestGreen,
+                  foregroundColor: Colors.white,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Nộp bài'),
+              ),
+            ],
+          ),
+        ),
+        body: NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: MethusSubpageAppBar.cardBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.assignment.title,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15.5,
+                        color: MethusSubpageAppBar.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Đã trả lời ${_answers.length}/${questions.length} câu • '
+                      'Điểm tối đa: ${widget.assignment.maxScore}',
+                      style: const TextStyle(
+                        color: MethusSubpageAppBar.textMuted,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (final q in questions) _buildQuestionCard(q),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: _isSubmitting ? null : _confirmAndSubmit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: MethusSubpageAppBar.forestGreen,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: const Text(
+                    'Nộp bài thi',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuestionCard(ExamQuestion q) {
+    final picked = _answers['${q.number}'];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: MethusSubpageAppBar.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Câu ${q.number}. ',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: MethusSubpageAppBar.forestGreen,
+                  ),
+                ),
+                TextSpan(
+                  text: q.question,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: MethusSubpageAppBar.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            style: const TextStyle(fontSize: 14.5, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          for (final opt in q.options)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: _isSubmitting
+                    ? null
+                    : () {
+                        setState(() {
+                          _answers['${q.number}'] = opt.label;
+                        });
+                      },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: picked == opt.label
+                        ? const Color(0xFFEDF6ED)
+                        : const Color(0xFFF9FAFB),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: picked == opt.label
+                          ? MethusSubpageAppBar.forestGreen
+                          : const Color(0xFFE5E7EB),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        picked == opt.label
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        size: 19,
+                        color: picked == opt.label
+                            ? MethusSubpageAppBar.forestGreen
+                            : const Color(0xFF9CA3AF),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${opt.label}. ${opt.text}',
+                          style: TextStyle(
+                            color: MethusSubpageAppBar.textPrimary,
+                            fontWeight: picked == opt.label
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

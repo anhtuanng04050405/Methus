@@ -67,6 +67,7 @@ flutter:
 
   assets:
     - lib/assets/lecture_mssv.xlsx
+    - lib/assets/cauhoi_mau.docx
 
   # To add assets to your application, add an assets section, like this:
   # assets:
