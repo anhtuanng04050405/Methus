@@ -549,9 +549,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('GT01 - Giai tich 1'), findsOneWidget);
+    expect(find.text('GT01 - Giai tich 1 - Giai tich 1'), findsOneWidget);
 
-    await tester.tap(find.text('GT01 - Giai tich 1'));
+    await tester.tap(find.text('GT01 - Giai tich 1 - Giai tich 1'));
     await tester.pumpAndSettle();
 
     expect(find.byType(LecturerClassDetailScreen), findsOneWidget);
@@ -599,14 +599,16 @@ void main() {
     expect(find.text('Tạo lớp học mới'), findsOneWidget);
 
     await tester.enterText(
-      find.widgetWithText(
-        TextFormField,
-        'Tên lớp học (VD: GT01 - Giải tích 1)',
-      ),
+      find.widgetWithText(TextFormField, 'Tên lớp học'),
       'GT02 - Giai tich 2',
     );
+    await tester.tap(find.text('Chọn học phần'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MH-001 - Giai tich 1').last);
+    await tester.pumpAndSettle();
+
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Học kỳ (VD: 2026-1)'),
+      find.widgetWithText(TextFormField, 'Học kỳ'),
       '2026-2',
     );
 

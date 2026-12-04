@@ -154,6 +154,14 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
   }
 
   Future<void> _openClassDialog({ClassModel? existing}) async {
+    if (existing == null && _courses.isEmpty) {
+      showErrorMessageSnackBar(
+        context,
+        'Chưa có học phần nào. Vui lòng tạo học phần trước khi tạo lớp.',
+      );
+      return;
+    }
+
     final result = await showDialog<
         ({
           String name,
@@ -522,39 +530,33 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
             )
           else
             ..._courses.map(
-              (course) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Card(
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      child: Text(course.courseCode?.toString() ?? 'M'),
-                    ),
-                    title: Text(
-                      '${course.codeLabel} - ${course.name}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      '${course.credits} tín chỉ${course.description != null ? ' • ${course.description}' : ''}',
-                    ),
-                    trailing: PopupMenuButton<String>(
-                      onSelected: (value) {
-                        if (value == 'edit') {
-                          unawaited(_openCourseDialog(existing: course));
-                        } else if (value == 'delete') {
-                          unawaited(_deleteCourse(course));
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                          value: 'edit',
-                          child: Text('Sửa môn học'),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Text('Xoá môn học'),
-                        ),
-                      ],
-                    ),
+              (course) => Card(
+                child: ListTile(
+                  title: Text(
+                    '${course.codeLabel} - ${course.name}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    '${course.credits} tín chỉ${course.description != null ? ' • ${course.description}' : ''}',
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        unawaited(_openCourseDialog(existing: course));
+                      } else if (value == 'delete') {
+                        unawaited(_deleteCourse(course));
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Sửa môn học'),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Xoá môn học'),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -581,14 +583,10 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
         children: [
           Text(
-            'Năng lực lớp & Quản lý sinh viên (/gv/lop)',
+            'Lớp học của tôi (${_classes.length})',
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.bold,
             ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Chạm vào lớp học để thêm sinh viên bằng MSSV, giao bài tập và chấm điểm.',
           ),
           const SizedBox(height: 12),
           ..._classes.map(_buildClassCard),
@@ -597,37 +595,47 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
     );
   }
 
+  Widget _buildClassInfoRow(String label, String value) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label ',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          TextSpan(text: value),
+        ],
+      ),
+    );
+  }
+
   Widget _buildClassCard(ClassModel cls) {
     final studentCount = _studentCountByClass[cls.id] ?? 0;
+    final courseName = cls.course?.name.trim() ?? '';
+    final titleText = '${cls.codeLabel} - $courseName';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Card(
         child: ListTile(
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
-            vertical: 8,
-          ),
-          leading: CircleAvatar(
-            child: Text(
-              cls.classCode?.toString() ??
-                  (cls.name.isNotEmpty ? cls.name[0].toUpperCase() : 'L'),
-            ),
+            vertical: 10,
           ),
           title: Text(
-            cls.name,
+            titleText,
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           subtitle: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              [
-                cls.codeLabel,
-                'HK: ${cls.semester}',
-                '$studentCount SV',
-                if (cls.room != null && cls.room!.isNotEmpty)
-                  'Phòng: ${cls.room}',
-                if (cls.course != null) 'Môn: ${cls.course!.name}',
-              ].join(' • '),
+            padding: const EdgeInsets.only(top: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildClassInfoRow('Lớp:', cls.name),
+                const SizedBox(height: 2),
+                _buildClassInfoRow('Học kì:', cls.semester),
+                const SizedBox(height: 2),
+                _buildClassInfoRow('Số sinh viên:', '$studentCount'),
+              ],
             ),
           ),
           trailing: PopupMenuButton<String>(
@@ -734,7 +742,7 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
     super.initState();
     final existing = widget.existing;
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
-    _semesterCtrl = TextEditingController(text: existing?.semester ?? '2026-1');
+    _semesterCtrl = TextEditingController(text: existing?.semester ?? '');
     _roomCtrl = TextEditingController(text: existing?.room ?? '');
     final validCourseIds = widget.courses.map((c) => c.id).toSet();
     _selectedCourseId =
@@ -775,8 +783,8 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
                 const Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Mã lớp (class_code) sẽ tự động tăng khi tạo.',
-                    style: TextStyle(fontSize: 12),
+                    'Mã lớp học sẽ được hệ thống tạo.',
+                    style: TextStyle(fontSize: 14),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -784,7 +792,7 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
               TextFormField(
                 controller: _nameCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Tên lớp học (VD: GT01 - Giải tích 1)',
+                  labelText: 'Tên lớp học',
                 ),
                 validator: (v) => v == null || v.trim().isEmpty
                     ? 'Vui lòng nhập tên lớp'
@@ -795,23 +803,22 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
                 initialValue: _selectedCourseId,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Môn học (tuỳ chọn)',
+                  labelText: 'Môn học',
                 ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('Chưa gắn môn học'),
-                  ),
-                  ...widget.courses.map(
-                    (c) => DropdownMenuItem<String?>(
-                      value: c.id,
-                      child: Text(
-                        '${c.codeLabel} - ${c.name}',
-                        overflow: TextOverflow.ellipsis,
+                hint: const Text('Chọn học phần'),
+                items: widget.courses
+                    .map(
+                      (c) => DropdownMenuItem<String?>(
+                        value: c.id,
+                        child: Text(
+                          '${c.codeLabel} - ${c.name}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ),
-                ],
+                    )
+                    .toList(),
+                validator: (v) =>
+                    v == null || v.isEmpty ? 'Vui lòng chọn học phần' : null,
                 onChanged: (value) {
                   setState(() => _selectedCourseId = value);
                 },
@@ -820,7 +827,7 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
               TextFormField(
                 controller: _semesterCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Học kỳ (VD: 2026-1)',
+                  labelText: 'Học kỳ',
                 ),
                 validator: (v) => v == null || v.trim().isEmpty
                     ? 'Vui lòng nhập học kỳ'
@@ -830,7 +837,7 @@ class _ClassFormDialogState extends State<_ClassFormDialog> {
               TextFormField(
                 controller: _roomCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Phòng học (tuỳ chọn)',
+                  labelText: 'Phòng học',
                 ),
               ),
               if (existing != null) ...[
@@ -909,7 +916,7 @@ class _CourseFormDialogState extends State<_CourseFormDialog> {
     final existing = widget.existing;
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
     _creditsCtrl = TextEditingController(
-      text: (existing?.credits ?? 3).toString(),
+      text: existing?.credits.toString() ?? '',
     );
     _descCtrl = TextEditingController(text: existing?.description ?? '');
   }
@@ -945,8 +952,8 @@ class _CourseFormDialogState extends State<_CourseFormDialog> {
                 const Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Mã môn (course_code) sẽ tự động tăng khi tạo.',
-                    style: TextStyle(fontSize: 12),
+                    'Mã môn sẽ được hệ thống tạo.',
+                    style: TextStyle(fontSize: 14),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -954,7 +961,7 @@ class _CourseFormDialogState extends State<_CourseFormDialog> {
               TextFormField(
                 controller: _nameCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Tên môn học (VD: Giải tích 1)',
+                  labelText: 'Tên môn học',
                 ),
                 validator: (v) => v == null || v.trim().isEmpty
                     ? 'Vui lòng nhập tên môn'
@@ -974,9 +981,9 @@ class _CourseFormDialogState extends State<_CourseFormDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _descCtrl,
-                maxLines: 2,
+                maxLines: 1,
                 decoration: const InputDecoration(
-                  labelText: 'Mô tả (tuỳ chọn)',
+                  labelText: 'Mô tả',
                 ),
               ),
             ],
