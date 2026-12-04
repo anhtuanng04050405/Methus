@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:demo_app/screen/account_settings_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_class_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_exam_bank_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_qa_moderation_screen.dart';
+import 'package:demo_app/screen/methus_floating_nav_bar.dart';
+import 'package:demo_app/screen/methus_user_app_bar.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/class_students_service.dart';
 import 'package:demo_app/services/classes_service.dart';
@@ -46,11 +49,14 @@ class LecturerHomeScreen extends StatefulWidget {
 }
 
 class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
+  static const _scrollTransitionDistance = 80.0;
+
   late final ClassesService _classesService;
   late final CoursesService _coursesService;
   late final ClassStudentsService _classStudentsService;
   late final AssignmentsService _assignmentsService;
   late final SubmissionsService _submissionsService;
+  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0.0);
 
   int _navIndex = 0;
   List<ClassModel> _classes = [];
@@ -71,6 +77,24 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
     _assignmentsService = widget.assignmentsService ?? AssignmentsService();
     _submissionsService = widget.submissionsService ?? SubmissionsService();
     unawaited(_loadData());
+  }
+
+  @override
+  void dispose() {
+    _scrollProgress.dispose();
+    super.dispose();
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final t = (notification.metrics.pixels / _scrollTransitionDistance).clamp(
+      0.0,
+      1.0,
+    );
+    if ((t - _scrollProgress.value).abs() > 0.005 || t == 0.0 || t == 1.0) {
+      _scrollProgress.value = t;
+    }
+    return false;
   }
 
   Future<void> _loadData() async {
@@ -130,171 +154,41 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
   }
 
   Future<void> _openClassDialog({ClassModel? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final semesterCtrl = TextEditingController(
-      text: existing?.semester ?? '2026-1',
-    );
-    final roomCtrl = TextEditingController(text: existing?.room ?? '');
-    final validCourseIds = _courses.map((c) => c.id).toSet();
-    String? selectedCourseId =
-        existing?.courseId != null && validCourseIds.contains(existing!.courseId)
-        ? existing.courseId
-        : null;
-    String selectedStatus = existing?.status ?? 'active';
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<
+        ({
+          String name,
+          String semester,
+          String room,
+          String? courseId,
+          String status,
+        })>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Tạo lớp học mới' : 'Cập nhật lớp học'),
-          content: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (existing != null) ...[
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Chip(
-                        label: Text('Mã lớp tự động: ${existing.codeLabel}'),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ] else ...[
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Mã lớp (class_code) sẽ tự động tăng khi tạo.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  TextFormField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Tên lớp học (VD: GT01 - Giải tích 1)',
-                    ),
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Vui lòng nhập tên lớp'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String?>(
-                    initialValue: selectedCourseId,
-                    decoration: const InputDecoration(
-                      labelText: 'Môn học (tuỳ chọn)',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Chưa gắn môn học'),
-                      ),
-                      ..._courses.map(
-                        (c) => DropdownMenuItem<String?>(
-                          value: c.id,
-                          child: Text('${c.codeLabel} - ${c.name}'),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      setDialogState(() => selectedCourseId = value);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: semesterCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Học kỳ (VD: 2026-1)',
-                    ),
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Vui lòng nhập học kỳ'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: roomCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Phòng học (tuỳ chọn)',
-                    ),
-                  ),
-                  if (existing != null) ...[
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedStatus,
-                      decoration: const InputDecoration(labelText: 'Trạng thái'),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'active',
-                          child: Text('Đang hoạt động'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'completed',
-                          child: Text('Đã kết thúc'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'archived',
-                          child: Text('Lưu trữ'),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          setDialogState(() => selectedStatus = value);
-                        }
-                      },
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('Huỷ'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) {
-                  Navigator.of(dialogCtx).pop(true);
-                }
-              },
-              child: Text(existing == null ? 'Tạo lớp' : 'Lưu'),
-            ),
-          ],
-        ),
+      builder: (_) => _ClassFormDialog(
+        existing: existing,
+        courses: _courses,
       ),
     );
 
-    final nameText = nameCtrl.text;
-    final semesterText = semesterCtrl.text;
-    final roomText = roomCtrl.text;
-    nameCtrl.dispose();
-    semesterCtrl.dispose();
-    roomCtrl.dispose();
-
-    if (saved != true) return;
+    if (result == null) return;
     try {
       if (existing == null) {
         await _classesService.create(
-          courseId: selectedCourseId,
+          courseId: result.courseId,
           lecturerId: widget.profile.id,
-          name: nameText,
-          semester: semesterText,
-          room: roomText,
+          name: result.name,
+          semester: result.semester,
+          room: result.room,
         );
         if (mounted) showInfoSnackBar(context, 'Đã tạo lớp học mới.');
       } else {
         await _classesService.update(
           existing.id,
-          courseId: selectedCourseId,
-          clearCourse: selectedCourseId == null,
-          name: nameText,
-          semester: semesterText,
-          room: roomText,
-          status: selectedStatus,
+          courseId: result.courseId,
+          clearCourse: result.courseId == null,
+          name: result.name,
+          semester: result.semester,
+          room: result.room,
+          status: result.status,
         );
         if (mounted) showInfoSnackBar(context, 'Đã cập nhật lớp học.');
       }
@@ -335,113 +229,27 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
   }
 
   Future<void> _openCourseDialog({CourseModel? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final creditsCtrl = TextEditingController(
-      text: (existing?.credits ?? 3).toString(),
-    );
-    final descCtrl = TextEditingController(text: existing?.description ?? '');
-    final formKey = GlobalKey<FormState>();
+    final result =
+        await showDialog<({String name, int credits, String description})>(
+          context: context,
+          builder: (_) => _CourseFormDialog(existing: existing),
+        );
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(existing == null ? 'Thêm môn học' : 'Sửa môn học'),
-        content: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (existing != null) ...[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Chip(
-                      label: Text('Mã môn tự động: ${existing.codeLabel}'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ] else ...[
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Mã môn (course_code) sẽ tự động tăng khi tạo.',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                TextFormField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Tên môn học (VD: Giải tích 1)',
-                  ),
-                  validator: (v) => v == null || v.trim().isEmpty
-                      ? 'Vui lòng nhập tên môn'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: creditsCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Số tín chỉ'),
-                  validator: (v) {
-                    final n = int.tryParse(v ?? '');
-                    if (n == null || n <= 0) return 'Số tín chỉ phải > 0';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: descCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Mô tả (tuỳ chọn)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Huỷ'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(dialogCtx).pop(true);
-              }
-            },
-            child: Text(existing == null ? 'Thêm' : 'Lưu'),
-          ),
-        ],
-      ),
-    );
-
-    final nameText = nameCtrl.text;
-    final creditsText = creditsCtrl.text;
-    final descText = descCtrl.text;
-    nameCtrl.dispose();
-    creditsCtrl.dispose();
-    descCtrl.dispose();
-
-    if (saved != true) return;
+    if (result == null) return;
     try {
-      final credits = int.parse(creditsText.trim());
       if (existing == null) {
         await _coursesService.create(
-          name: nameText,
-          credits: credits,
-          description: descText,
+          name: result.name,
+          credits: result.credits,
+          description: result.description,
         );
         if (mounted) showInfoSnackBar(context, 'Đã thêm môn học.');
       } else {
         await _coursesService.update(
           existing.id,
-          name: nameText,
-          credits: credits,
-          description: descText,
+          name: result.name,
+          credits: result.credits,
+          description: result.description,
         );
         if (mounted) showInfoSnackBar(context, 'Đã cập nhật môn học.');
       }
@@ -481,78 +289,79 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
     );
   }
 
+  void _openSettings() {
+    unawaited(
+      Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => AccountSettingsScreen(
+            profile: widget.profile,
+            onProfileUpdated: () async {
+              await widget.onProfileUpdated?.call();
+            },
+            onSignOut: widget.onSignOut,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Giảng viên'),
-            Text(
-              '${widget.profile.fullName} • ${widget.profile.email}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            tooltip: 'Tải lại',
-            onPressed: _isLoading ? null : _loadData,
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
-            tooltip: 'Đổi mật khẩu',
-            onPressed: () {
-              unawaited(Navigator.of(context).pushNamed('/update-password'));
-            },
-            icon: const Icon(Icons.lock_reset),
-          ),
-          IconButton(
-            tooltip: 'Đăng xuất',
-            onPressed: widget.onSignOut,
-            icon: const Icon(Icons.logout),
-          ),
-        ],
+      extendBody: true,
+      backgroundColor: const Color(0xFFF7F8F7),
+      appBar: MethusUserAppBar(
+        profile: widget.profile,
+        roleTitle: 'Giảng viên',
+        isRefreshing: _isLoading,
+        scrollProgress: _scrollProgress,
+        onRefresh: _loadData,
+        onOpenSettings: _openSettings,
+        onSignOut: widget.onSignOut,
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: MethusFloatingNavBar(
         selectedIndex: _navIndex,
-        onDestinationSelected: (idx) => setState(() => _navIndex = idx),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard),
+        onDestinationSelected: (idx) {
+          // Mục "Cài đặt" (index 4) mở màn hình Cài đặt tài khoản thay vì đổi tab.
+          if (idx == 4) {
+            _openSettings();
+            return;
+          }
+          _scrollProgress.value = 0.0;
+          setState(() => _navIndex = idx);
+        },
+        items: const [
+          MethusNavItem(
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard,
             label: 'Dashboard',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.class_outlined),
-            selectedIcon: Icon(Icons.class_),
+          MethusNavItem(
+            icon: Icons.class_outlined,
+            selectedIcon: Icons.class_,
             label: 'Lớp học',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.library_books_outlined),
-            selectedIcon: Icon(Icons.library_books),
+          MethusNavItem(
+            icon: Icons.library_books_outlined,
+            selectedIcon: Icons.library_books,
             label: 'Kho đề',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.forum_outlined),
-            selectedIcon: Icon(Icons.forum),
+          MethusNavItem(
+            icon: Icons.forum_outlined,
+            selectedIcon: Icons.forum,
             label: 'Hỏi đáp',
+          ),
+          MethusNavItem(
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings,
+            label: 'Cài đặt',
           ),
         ],
       ),
       floatingActionButton: switch (_navIndex) {
-        0 => FloatingActionButton.extended(
-          onPressed: () => _openCourseDialog(),
-          icon: const Icon(Icons.add),
-          label: const Text('Thêm môn'),
-        ),
         1 => FloatingActionButton.extended(
           onPressed: () => _openClassDialog(),
           icon: const Icon(Icons.add),
@@ -560,40 +369,43 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
         ),
         _ => null,
       },
-      body: Column(
-        children: [
-          if (widget.warning != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Material(
-                color: colorScheme.errorContainer,
-                borderRadius: BorderRadius.circular(10),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    widget.warning!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onErrorContainer,
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _handleScrollNotification,
+        child: Column(
+          children: [
+            if (widget.warning != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Material(
+                  color: colorScheme.errorContainer,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      widget.warning!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onErrorContainer,
+                      ),
                     ),
                   ),
                 ),
               ),
+            Expanded(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : switch (_navIndex) {
+                      0 => _buildDashboardTab(theme),
+                      1 => _buildClassesTab(theme),
+                      2 => LecturerExamBankView(
+                        classes: _classes,
+                        assignmentsService: _assignmentsService,
+                        onAssignmentCreated: _loadData,
+                      ),
+                      _ => const LecturerQaModerationView(),
+                    },
             ),
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : switch (_navIndex) {
-                    0 => _buildDashboardTab(theme),
-                    1 => _buildClassesTab(theme),
-                    2 => LecturerExamBankView(
-                      classes: _classes,
-                      assignmentsService: _assignmentsService,
-                      onAssignmentCreated: _loadData,
-                    ),
-                    _ => const LecturerQaModerationView(),
-                  },
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -603,26 +415,28 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
     return RefreshIndicator(
       onRefresh: _loadData,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
         children: [
           Text(
-            'Tổng quan Giảng viên (/gv)',
+            'Tổng quan Giảng viên',
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 10),
-          // 4 KPI lớp theo sơ đồ F01
           LayoutBuilder(
             builder: (context, constraints) {
               final crossAxisCount = constraints.maxWidth >= 600 ? 4 : 2;
-              return GridView.count(
-                crossAxisCount: crossAxisCount,
+              return GridView(
+                padding: EdgeInsets.zero,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: crossAxisCount == 4 ? 1.9 : 2.1,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: crossAxisCount,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 10,
+                  mainAxisExtent: 72,
+                ),
                 children: [
                   _KpiCard(
                     icon: Icons.class_outlined,
@@ -657,7 +471,7 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
             children: [
               Expanded(
                 child: Text(
-                  'Lớp học gần đây',
+                  'Lớp học của tôi (${_classes.length})',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -680,18 +494,30 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
           else
             ..._classes.take(3).map((cls) => _buildClassCard(cls)),
           const SizedBox(height: 16),
-          Text(
-            'Quản lý Môn học (${_courses.length})',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Quản lý học phần (${_courses.length})',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _openCourseDialog(),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Tạo học phần'),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
           if (_courses.isEmpty)
             const Card(
               child: Padding(
                 padding: EdgeInsets.all(16),
-                child: Text('Chưa có môn học nào. Nhấn "Thêm môn" để tạo mới.'),
+                child: Text(
+                  'Chưa có học phần nào. Nhấn "Tạo học phần" để tạo mới.',
+                ),
               ),
             )
           else
@@ -847,8 +673,9 @@ class _KpiCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           children: [
             CircleAvatar(
@@ -880,6 +707,300 @@ class _KpiCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ClassFormDialog extends StatefulWidget {
+  const _ClassFormDialog({required this.courses, this.existing});
+
+  final ClassModel? existing;
+  final List<CourseModel> courses;
+
+  @override
+  State<_ClassFormDialog> createState() => _ClassFormDialogState();
+}
+
+class _ClassFormDialogState extends State<_ClassFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _semesterCtrl;
+  late final TextEditingController _roomCtrl;
+  late String? _selectedCourseId;
+  late String _selectedStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    _nameCtrl = TextEditingController(text: existing?.name ?? '');
+    _semesterCtrl = TextEditingController(text: existing?.semester ?? '2026-1');
+    _roomCtrl = TextEditingController(text: existing?.room ?? '');
+    final validCourseIds = widget.courses.map((c) => c.id).toSet();
+    _selectedCourseId =
+        existing?.courseId != null && validCourseIds.contains(existing!.courseId)
+        ? existing.courseId
+        : null;
+    _selectedStatus = existing?.status ?? 'active';
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _semesterCtrl.dispose();
+    _roomCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    return AlertDialog(
+      title: Text(existing == null ? 'Tạo lớp học mới' : 'Cập nhật lớp học'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (existing != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Chip(
+                    label: Text('Mã lớp tự động: ${existing.codeLabel}'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ] else ...[
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Mã lớp (class_code) sẽ tự động tăng khi tạo.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Tên lớp học (VD: GT01 - Giải tích 1)',
+                ),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Vui lòng nhập tên lớp'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                initialValue: _selectedCourseId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Môn học (tuỳ chọn)',
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Chưa gắn môn học'),
+                  ),
+                  ...widget.courses.map(
+                    (c) => DropdownMenuItem<String?>(
+                      value: c.id,
+                      child: Text(
+                        '${c.codeLabel} - ${c.name}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+                onChanged: (value) {
+                  setState(() => _selectedCourseId = value);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _semesterCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Học kỳ (VD: 2026-1)',
+                ),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Vui lòng nhập học kỳ'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _roomCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Phòng học (tuỳ chọn)',
+                ),
+              ),
+              if (existing != null) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedStatus,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Trạng thái'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'active',
+                      child: Text('Đang hoạt động'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'completed',
+                      child: Text('Đã kết thúc'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'archived',
+                      child: Text('Lưu trữ'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _selectedStatus = value);
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.of(context).pop((
+                name: _nameCtrl.text,
+                semester: _semesterCtrl.text,
+                room: _roomCtrl.text,
+                courseId: _selectedCourseId,
+                status: _selectedStatus,
+              ));
+            }
+          },
+          child: Text(existing == null ? 'Tạo lớp' : 'Lưu'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CourseFormDialog extends StatefulWidget {
+  const _CourseFormDialog({this.existing});
+
+  final CourseModel? existing;
+
+  @override
+  State<_CourseFormDialog> createState() => _CourseFormDialogState();
+}
+
+class _CourseFormDialogState extends State<_CourseFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _creditsCtrl;
+  late final TextEditingController _descCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    _nameCtrl = TextEditingController(text: existing?.name ?? '');
+    _creditsCtrl = TextEditingController(
+      text: (existing?.credits ?? 3).toString(),
+    );
+    _descCtrl = TextEditingController(text: existing?.description ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _creditsCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    return AlertDialog(
+      title: Text(existing == null ? 'Thêm môn học' : 'Sửa môn học'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (existing != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Chip(
+                    label: Text('Mã môn tự động: ${existing.codeLabel}'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ] else ...[
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Mã môn (course_code) sẽ tự động tăng khi tạo.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Tên môn học (VD: Giải tích 1)',
+                ),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Vui lòng nhập tên môn'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _creditsCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Số tín chỉ'),
+                validator: (v) {
+                  final n = int.tryParse(v ?? '');
+                  if (n == null || n <= 0) return 'Số tín chỉ phải > 0';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Mô tả (tuỳ chọn)',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.of(context).pop((
+                name: _nameCtrl.text,
+                credits: int.parse(_creditsCtrl.text.trim()),
+                description: _descCtrl.text,
+              ));
+            }
+          },
+          child: Text(existing == null ? 'Thêm' : 'Lưu'),
+        ),
+      ],
     );
   }
 }

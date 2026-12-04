@@ -331,10 +331,29 @@ class ProfilesService {
           .maybeSingle();
 
       if (row != null) {
-        return ProfileLoadResult(
-          profile: UserProfile.fromMap(row),
-          fromDatabase: true,
-        );
+        var loaded = UserProfile.fromMap(row);
+        final googleAvatar = _firstNonEmpty([
+          user.userMetadata?['avatar_url']?.toString(),
+          user.userMetadata?['picture']?.toString(),
+        ]);
+        if ((loaded.avatarUrl == null || loaded.avatarUrl!.trim().isEmpty) &&
+            googleAvatar != null) {
+          try {
+            loaded = await update(user.id, avatarUrl: googleAvatar);
+          } catch (_) {
+            loaded = UserProfile(
+              id: loaded.id,
+              email: loaded.email,
+              fullName: loaded.fullName,
+              role: loaded.role,
+              avatarUrl: googleAvatar,
+              studentCode: loaded.studentCode,
+              createdAt: loaded.createdAt,
+              updatedAt: loaded.updatedAt,
+            );
+          }
+        }
+        return ProfileLoadResult(profile: loaded, fromDatabase: true);
       }
 
       // Dự phòng nếu trigger chưa kịp tạo profile cho tài khoản cũ.

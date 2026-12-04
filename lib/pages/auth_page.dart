@@ -557,7 +557,6 @@ class _AuthPageState extends State<AuthPage> {
                         ),
                       ),
                       onPressed: () => _goBackToLanding(context),
-                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
                       label: const Text(
                         'Trang chủ',
                         style: TextStyle(
@@ -1022,8 +1021,8 @@ class _AuthPageState extends State<AuthPage> {
           redirectUrl: kIsWeb ? null : SupabaseConfig.oauthRedirectUrl,
           oAuthButtonLabels: {
             OAuthProvider.google: _isSigningIn
-                ? 'Tiếp tục với Google (Gmail)'
-                : 'Đăng ký với Google (Gmail)',
+                ? 'Tiếp tục với Google'
+                : 'Đăng ký với Google',
           },
           onSuccess: _handleSocialSuccess,
           onError: (error) => showAuthErrorSnackBar(context, error),

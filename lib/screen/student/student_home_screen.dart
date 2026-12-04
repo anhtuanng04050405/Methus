@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:demo_app/screen/account_settings_screen.dart';
+import 'package:demo_app/screen/methus_floating_nav_bar.dart';
+import 'package:demo_app/screen/methus_user_app_bar.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
 import 'package:demo_app/screen/student/student_wrong_questions_screen.dart';
@@ -40,9 +43,11 @@ class StudentHomeScreen extends StatefulWidget {
 
 class _StudentHomeScreenState extends State<StudentHomeScreen> {
   static const _studentGreen = Color(0xFF16A34A);
+  static const _scrollTransitionDistance = 80.0;
 
   late final ClassStudentsService _classStudentsService;
   late final ProfilesService _profilesService;
+  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0.0);
 
   int _navIndex = 0;
   String _selectedSubjectFilter = 'Tất cả';
@@ -59,6 +64,24 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         widget.classStudentsService ?? ClassStudentsService();
     _profilesService = widget.profilesService ?? ProfilesService();
     unawaited(_loadClasses());
+  }
+
+  @override
+  void dispose() {
+    _scrollProgress.dispose();
+    super.dispose();
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final t = (notification.metrics.pixels / _scrollTransitionDistance).clamp(
+      0.0,
+      1.0,
+    );
+    if ((t - _scrollProgress.value).abs() > 0.005 || t == 0.0 || t == 1.0) {
+      _scrollProgress.value = t;
+    }
+    return false;
   }
 
   Future<void> _loadClasses() async {
@@ -80,44 +103,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   }
 
   Future<void> _editName() async {
-    final nameCtrl = TextEditingController(text: widget.profile.fullName);
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
+    final newName = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Cập nhật họ và tên'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: nameCtrl,
-            decoration: const InputDecoration(labelText: 'Họ và tên'),
-            validator: (v) => v == null || v.trim().isEmpty
-                ? 'Vui lòng nhập họ và tên'
-                : null,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Huỷ'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(dialogCtx).pop(true);
-              }
-            },
-            child: const Text('Lưu'),
-          ),
-        ],
-      ),
+      builder: (_) => _EditNameDialog(initialName: widget.profile.fullName),
     );
 
-    final newName = nameCtrl.text;
-    nameCtrl.dispose();
-
-    if (saved != true) return;
+    if (newName == null) return;
     try {
       await _profilesService.update(widget.profile.id, fullName: newName);
       if (mounted) showInfoSnackBar(context, 'Đã cập nhật họ và tên.');
@@ -151,73 +142,92 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
+  void _openSettings() {
+    unawaited(
+      Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => AccountSettingsScreen(
+            profile: widget.profile,
+            profilesService: _profilesService,
+            onProfileUpdated: widget.onProfileUpdated,
+            onSignOut: widget.onSignOut,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = LearningHubStore.instance;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Sinh viên'),
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            tooltip: 'Tải lại lớp học',
-            onPressed: _isLoading ? null : _loadClasses,
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
-            tooltip: 'Đổi mật khẩu',
-            onPressed: () {
-              unawaited(Navigator.of(context).pushNamed('/update-password'));
-            },
-            icon: const Icon(Icons.lock_reset),
-          ),
-          IconButton(
-            tooltip: 'Đăng xuất',
-            onPressed: widget.onSignOut,
-            icon: const Icon(Icons.logout),
-          ),
-        ],
+      extendBody: true,
+      backgroundColor: const Color(0xFFF7F8F7),
+      appBar: MethusUserAppBar(
+        profile: widget.profile,
+        roleTitle: 'Sinh viên',
+        isRefreshing: _isLoading,
+        scrollProgress: _scrollProgress,
+        onRefresh: _loadClasses,
+        onOpenSettings: _openSettings,
+        onSignOut: widget.onSignOut,
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: MethusFloatingNavBar(
         selectedIndex: _navIndex,
-        onDestinationSelected: (idx) => setState(() => _navIndex = idx),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard),
+        onDestinationSelected: (idx) {
+          // Mục "Cài đặt" (index 4) mở màn hình Cài đặt tài khoản thay vì đổi tab.
+          if (idx == 4) {
+            _openSettings();
+            return;
+          }
+          _scrollProgress.value = 0.0;
+          setState(() => _navIndex = idx);
+        },
+        items: const [
+          MethusNavItem(
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard,
             label: 'Tổng quan',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.quiz_outlined),
-            selectedIcon: Icon(Icons.quiz),
+          MethusNavItem(
+            icon: Icons.quiz_outlined,
+            selectedIcon: Icons.quiz,
             label: 'Kho đề',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.class_outlined),
-            selectedIcon: Icon(Icons.class_),
+          MethusNavItem(
+            icon: Icons.class_outlined,
+            selectedIcon: Icons.class_,
             label: 'Lớp học',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.auto_stories_outlined),
-            selectedIcon: Icon(Icons.auto_stories),
+          MethusNavItem(
+            icon: Icons.auto_stories_outlined,
+            selectedIcon: Icons.auto_stories,
             label: 'Câu sai',
+          ),
+          MethusNavItem(
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings,
+            label: 'Cài đặt',
           ),
         ],
       ),
-      body: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) {
-          return switch (_navIndex) {
-            0 => _buildDashboardTab(context, store),
-            1 => _buildExamBankTab(context, store),
-            2 => _buildClassesTab(context),
-            _ => StudentWrongQuestionsView(
-              studentProfile: widget.profile,
-              onRetryTopic: (topic) => _openPracticeF02(topic: topic),
-            ),
-          };
-        },
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _handleScrollNotification,
+        child: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) {
+            return switch (_navIndex) {
+              0 => _buildDashboardTab(context, store),
+              1 => _buildExamBankTab(context, store),
+              2 => _buildClassesTab(context),
+              _ => StudentWrongQuestionsView(
+                studentProfile: widget.profile,
+                onRetryTopic: (topic) => _openPracticeF02(topic: topic),
+              ),
+            };
+          },
+        ),
       ),
     );
   }
@@ -230,7 +240,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     return RefreshIndicator(
       onRefresh: _loadClasses,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
         children: [
           if (widget.warning != null) ...[
             Material(
@@ -329,15 +339,24 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                       CircleAvatar(
                         radius: 26,
                         backgroundColor: _studentGreen.withValues(alpha: 0.14),
-                        child: Text(
-                          widget.profile.fullName.isNotEmpty
-                              ? widget.profile.fullName[0].toUpperCase()
-                              : 'S',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: _studentGreen,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        backgroundImage:
+                            widget.profile.avatarUrl != null &&
+                                widget.profile.avatarUrl!.trim().isNotEmpty
+                            ? NetworkImage(widget.profile.avatarUrl!)
+                            : null,
+                        child:
+                            widget.profile.avatarUrl != null &&
+                                widget.profile.avatarUrl!.trim().isNotEmpty
+                            ? null
+                            : Text(
+                                widget.profile.fullName.isNotEmpty
+                                    ? widget.profile.fullName[0].toUpperCase()
+                                    : 'S',
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  color: _studentGreen,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -653,7 +672,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     return RefreshIndicator(
       onRefresh: _loadClasses,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
         children: [
           Text(
             'Lớp học & Bài tập (/sv/lop)',
@@ -739,5 +758,61 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         ),
       );
     }).toList();
+  }
+}
+
+class _EditNameDialog extends StatefulWidget {
+  const _EditNameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_EditNameDialog> createState() => _EditNameDialogState();
+}
+
+class _EditNameDialogState extends State<_EditNameDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Cập nhật họ và tên'),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _nameCtrl,
+          decoration: const InputDecoration(labelText: 'Họ và tên'),
+          validator: (v) =>
+              v == null || v.trim().isEmpty ? 'Vui lòng nhập họ và tên' : null,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.of(context).pop(_nameCtrl.text);
+            }
+          },
+          child: const Text('Lưu'),
+        ),
+      ],
+    );
   }
 }

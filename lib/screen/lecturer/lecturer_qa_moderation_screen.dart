@@ -10,46 +10,12 @@ class LecturerQaModerationView extends StatelessWidget {
   const LecturerQaModerationView({super.key});
 
   Future<void> _openReplyDialog(BuildContext context, QaQuestionItem qa) async {
-    final answerCtrl = TextEditingController(text: qa.answer ?? '');
-    final saved = await showDialog<bool>(
+    final answerText = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Trả lời & Duyệt câu hỏi SV'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              qa.question,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: answerCtrl,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Câu trả lời của giảng viên',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Huỷ'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text('Duyệt & Gửi trả lời'),
-          ),
-        ],
-      ),
+      builder: (_) => _ReplyQaDialog(qa: qa),
     );
 
-    final answerText = answerCtrl.text;
-    answerCtrl.dispose();
-
-    if (saved != true) return;
+    if (answerText == null) return;
     LearningHubStore.instance.moderateQa(
       qa.id,
       status: QaModerationStatus.approved,
@@ -181,6 +147,66 @@ class LecturerQaModerationView extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _ReplyQaDialog extends StatefulWidget {
+  const _ReplyQaDialog({required this.qa});
+
+  final QaQuestionItem qa;
+
+  @override
+  State<_ReplyQaDialog> createState() => _ReplyQaDialogState();
+}
+
+class _ReplyQaDialogState extends State<_ReplyQaDialog> {
+  late final TextEditingController _answerCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _answerCtrl = TextEditingController(text: widget.qa.answer ?? '');
+  }
+
+  @override
+  void dispose() {
+    _answerCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Trả lời & Duyệt câu hỏi SV'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.qa.question,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _answerCtrl,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Câu trả lời của giảng viên',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_answerCtrl.text),
+          child: const Text('Duyệt & Gửi trả lời'),
+        ),
+      ],
     );
   }
 }

@@ -296,7 +296,7 @@ void main() {
     expect(find.text('Vai trò tài khoản'), findsNothing);
     expect(find.text('Đăng nhập'), findsWidgets);
     expect(find.text('Quên mật khẩu?'), findsOneWidget);
-    expect(find.text('Tiếp tục với Google (Gmail)'), findsOneWidget);
+    expect(find.text('Tiếp tục với Google'), findsOneWidget);
     expect(
       find.textContaining('Lưu ý: Đăng nhập Google chỉ áp dụng'),
       findsOneWidget,
@@ -416,7 +416,7 @@ void main() {
 
     expect(find.text('Quên mật khẩu'), findsOneWidget);
     expect(find.text(loc.sendPasswordReset), findsOneWidget);
-    expect(find.text('Tiếp tục với Google (Gmail)'), findsNothing);
+    expect(find.text('Tiếp tục với Google'), findsNothing);
 
     await tester.enterText(
       find.byKey(const ValueKey('emailField')),
@@ -571,6 +571,113 @@ void main() {
       isTrue,
     );
     expect(find.text('Đã thêm Nguyen Van A vào lớp.'), findsOneWidget);
+  });
+
+  testWidgets('lecturer screen creates a class without controller dispose crash', (
+    tester,
+  ) async {
+    const lecturer = UserProfile(
+      id: _lecturerId,
+      email: 'gv@gmail.com',
+      fullName: 'Giang Vien A',
+      role: 'lecturer',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LecturerHomeScreen(
+          profile: lecturer,
+          onSignOut: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tạo lớp'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tạo lớp học mới'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(
+        TextFormField,
+        'Tên lớp học (VD: GT01 - Giải tích 1)',
+      ),
+      'GT02 - Giai tich 2',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Học kỳ (VD: 2026-1)'),
+      '2026-2',
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Tạo lớp'));
+    await tester.pumpAndSettle();
+
+    expect(
+      _mockServer.requests.any(
+        (r) =>
+            r.method == 'POST' && r.url.path.contains('/rest/v1/classes'),
+      ),
+      isTrue,
+    );
+    expect(find.text('Đã tạo lớp học mới.'), findsOneWidget);
+  });
+
+  testWidgets('lecturer Methus AppBar opens AccountSettingsScreen and saves name update', (
+    tester,
+  ) async {
+    const lecturer = UserProfile(
+      id: _lecturerId,
+      email: 'gv@gmail.com',
+      fullName: 'Trọng Ngữ Nguyễn',
+      role: 'lecturer',
+    );
+    var profileRefreshed = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LecturerHomeScreen(
+          profile: lecturer,
+          onSignOut: () async {},
+          onProfileUpdated: () async {
+            profileRefreshed = true;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Methus'), findsOneWidget);
+    expect(find.text('Giảng viên'), findsOneWidget);
+    expect(find.text('Trọng Ngữ Nguyễn'), findsOneWidget);
+    expect(find.text('Cài đặt'), findsOneWidget);
+
+    await tester.tap(find.text('Cài đặt'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Ảnh đại diện được đồng bộ từ tài khoản Google.'),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('settingsFullNameField')),
+      'Nguyễn Trọng Ngữ',
+    );
+
+    final saveBtn = find.byKey(const ValueKey('settingsSaveButton'));
+    await tester.ensureVisible(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(profileRefreshed, isTrue);
+    expect(
+      _mockServer.requests.any(
+        (r) =>
+            r.method == 'PATCH' && r.url.path.contains('/rest/v1/profiles'),
+      ),
+      isTrue,
+    );
   });
 
   test('all 6 CRUD services align with the 6-table auto-increment SQL schema', () async {

@@ -71,73 +71,21 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
 
   Future<void> _openSubmitDialog(AssignmentModel assignment) async {
     final existing = _submissionsByAssignment[assignment.id];
-    final contentCtrl = TextEditingController(text: existing?.content ?? '');
-    final fileUrlCtrl = TextEditingController(text: existing?.fileUrl ?? '');
-    final formKey = GlobalKey<FormState>();
-
-    final submitted = await showDialog<bool>(
+    final result = await showDialog<({String content, String fileUrl})>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text('Nộp bài: ${assignment.title}'),
-        content: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: contentCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Nội dung bài làm / Công thức',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: fileUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Link ảnh / tệp đính kèm (tuỳ chọn)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Huỷ'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (contentCtrl.text.trim().isEmpty &&
-                  fileUrlCtrl.text.trim().isEmpty) {
-                showErrorMessageSnackBar(
-                  dialogCtx,
-                  'Vui lòng nhập nội dung hoặc link tệp.',
-                );
-                return;
-              }
-              Navigator.of(dialogCtx).pop(true);
-            },
-            child: Text(existing == null ? 'Nộp bài' : 'Cập nhật'),
-          ),
-        ],
+      builder: (_) => _SubmitAssignmentDialog(
+        assignmentTitle: assignment.title,
+        existing: existing,
       ),
     );
 
-    final contentText = contentCtrl.text;
-    final fileUrlText = fileUrlCtrl.text;
-    contentCtrl.dispose();
-    fileUrlCtrl.dispose();
-
-    if (submitted != true) return;
+    if (result == null) return;
     try {
       await _submissionsService.upsertSubmission(
         assignmentId: assignment.id,
         studentId: widget.studentProfile.id,
-        content: contentText,
-        fileUrl: fileUrlText,
+        content: result.content,
+        fileUrl: result.fileUrl,
       );
       if (mounted) showInfoSnackBar(context, 'Đã nộp bài thành công.');
       await _loadData();
@@ -242,6 +190,94 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
                 },
               ),
             ),
+    );
+  }
+}
+
+class _SubmitAssignmentDialog extends StatefulWidget {
+  const _SubmitAssignmentDialog({
+    required this.assignmentTitle,
+    this.existing,
+  });
+
+  final String assignmentTitle;
+  final SubmissionModel? existing;
+
+  @override
+  State<_SubmitAssignmentDialog> createState() =>
+      _SubmitAssignmentDialogState();
+}
+
+class _SubmitAssignmentDialogState extends State<_SubmitAssignmentDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _contentCtrl;
+  late final TextEditingController _fileUrlCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _contentCtrl = TextEditingController(text: widget.existing?.content ?? '');
+    _fileUrlCtrl = TextEditingController(text: widget.existing?.fileUrl ?? '');
+  }
+
+  @override
+  void dispose() {
+    _contentCtrl.dispose();
+    _fileUrlCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Nộp bài: ${widget.assignmentTitle}'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _contentCtrl,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Nội dung bài làm / Công thức',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _fileUrlCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Link ảnh / tệp đính kèm (tuỳ chọn)',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_contentCtrl.text.trim().isEmpty &&
+                _fileUrlCtrl.text.trim().isEmpty) {
+              showErrorMessageSnackBar(
+                context,
+                'Vui lòng nhập nội dung hoặc link tệp.',
+              );
+              return;
+            }
+            Navigator.of(context).pop((
+              content: _contentCtrl.text,
+              fileUrl: _fileUrlCtrl.text,
+            ));
+          },
+          child: Text(widget.existing == null ? 'Nộp bài' : 'Cập nhật'),
+        ),
+      ],
     );
   }
 }

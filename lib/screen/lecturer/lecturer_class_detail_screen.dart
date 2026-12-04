@@ -197,135 +197,30 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen>
   }
 
   Future<void> _openAssignmentDialog({AssignmentModel? existing}) async {
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final descCtrl = TextEditingController(text: existing?.description ?? '');
-    final maxScoreCtrl = TextEditingController(
-      text: (existing?.maxScore ?? 10).toString(),
-    );
-    DateTime? dueDate = existing?.dueDate;
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<
+        ({String title, String description, double maxScore, DateTime? dueDate})>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Tạo bài tập' : 'Cập nhật bài tập'),
-          content: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(labelText: 'Tiêu đề'),
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Vui lòng nhập tiêu đề'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: descCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Mô tả / Yêu cầu',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: maxScoreCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(labelText: 'Điểm tối đa'),
-                    validator: (v) {
-                      final n = double.tryParse(v ?? '');
-                      if (n == null || n <= 0) return 'Điểm tối đa phải > 0';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Hạn nộp'),
-                    subtitle: Text(
-                      dueDate == null
-                          ? 'Không giới hạn'
-                          : formatDateTimeVi(dueDate),
-                    ),
-                    trailing: TextButton(
-                      onPressed: () async {
-                        final now = DateTime.now();
-                        final picked = await showDatePicker(
-                          context: dialogCtx,
-                          initialDate:
-                              dueDate ?? now.add(const Duration(days: 7)),
-                          firstDate: now.subtract(const Duration(days: 365)),
-                          lastDate: now.add(const Duration(days: 365 * 2)),
-                        );
-                        if (picked != null) {
-                          setDialogState(() {
-                            dueDate = DateTime(
-                              picked.year,
-                              picked.month,
-                              picked.day,
-                              23,
-                              59,
-                            );
-                          });
-                        }
-                      },
-                      child: const Text('Chọn ngày'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('Huỷ'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) {
-                  Navigator.of(dialogCtx).pop(true);
-                }
-              },
-              child: Text(existing == null ? 'Tạo' : 'Lưu'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _AssignmentFormDialog(existing: existing),
     );
 
-    final titleText = titleCtrl.text;
-    final descText = descCtrl.text;
-    final maxScoreText = maxScoreCtrl.text;
-    titleCtrl.dispose();
-    descCtrl.dispose();
-    maxScoreCtrl.dispose();
-
-    if (saved != true) return;
+    if (result == null) return;
     try {
-      final maxScore = double.parse(maxScoreText.trim());
       if (existing == null) {
         await _assignmentsService.create(
           classId: widget.classModel.id,
-          title: titleText,
-          description: descText,
-          dueDate: dueDate,
-          maxScore: maxScore,
+          title: result.title,
+          description: result.description,
+          dueDate: result.dueDate,
+          maxScore: result.maxScore,
         );
         if (mounted) showInfoSnackBar(context, 'Đã tạo bài tập mới.');
       } else {
         await _assignmentsService.update(
           existing.id,
-          title: titleText,
-          description: descText,
-          dueDate: dueDate,
-          maxScore: maxScore,
+          title: result.title,
+          description: result.description,
+          dueDate: result.dueDate,
+          maxScore: result.maxScore,
         );
         if (mounted) showInfoSnackBar(context, 'Đã cập nhật bài tập.');
       }
@@ -986,76 +881,20 @@ class _LecturerSubmissionsPageState extends State<_LecturerSubmissionsPage> {
   }
 
   Future<void> _grade(SubmissionModel sub) async {
-    final scoreCtrl = TextEditingController(
-      text: sub.score?.toString() ?? '',
-    );
-    final feedbackCtrl = TextEditingController(text: sub.feedback ?? '');
-    final formKey = GlobalKey<FormState>();
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({double score, String feedback})>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text('Chấm điểm: ${sub.student?.fullName ?? sub.studentId}'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: scoreCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Điểm (tối đa ${widget.assignment.maxScore})',
-                ),
-                validator: (v) {
-                  final n = double.tryParse(v ?? '');
-                  if (n == null || n < 0 || n > widget.assignment.maxScore) {
-                    return 'Nhập điểm từ 0 đến ${widget.assignment.maxScore}';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: feedbackCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Nhận xét (tuỳ chọn)',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('Huỷ'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.of(dialogCtx).pop(true);
-              }
-            },
-            child: const Text('Lưu điểm'),
-          ),
-        ],
+      builder: (_) => _GradeSubmissionDialog(
+        submission: sub,
+        maxScore: widget.assignment.maxScore,
       ),
     );
 
-    final scoreText = scoreCtrl.text;
-    final feedbackText = feedbackCtrl.text;
-    scoreCtrl.dispose();
-    feedbackCtrl.dispose();
-
-    if (saved != true) return;
+    if (result == null) return;
     try {
       await widget.submissionsService.gradeSubmission(
         sub.id,
-        score: double.parse(scoreText.trim()),
-        feedback: feedbackText,
+        score: result.score,
+        feedback: result.feedback,
       );
       if (mounted) showInfoSnackBar(context, 'Đã lưu điểm.');
       await _load();
@@ -1115,6 +954,236 @@ class _LecturerSubmissionsPageState extends State<_LecturerSubmissionsPage> {
                 );
               },
             ),
+    );
+  }
+}
+
+class _AssignmentFormDialog extends StatefulWidget {
+  const _AssignmentFormDialog({this.existing});
+
+  final AssignmentModel? existing;
+
+  @override
+  State<_AssignmentFormDialog> createState() => _AssignmentFormDialogState();
+}
+
+class _AssignmentFormDialogState extends State<_AssignmentFormDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _maxScoreCtrl;
+  DateTime? _dueDate;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    _titleCtrl = TextEditingController(text: existing?.title ?? '');
+    _descCtrl = TextEditingController(text: existing?.description ?? '');
+    _maxScoreCtrl = TextEditingController(
+      text: (existing?.maxScore ?? 10).toString(),
+    );
+    _dueDate = existing?.dueDate;
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    _maxScoreCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    return AlertDialog(
+      title: Text(existing == null ? 'Tạo bài tập' : 'Cập nhật bài tập'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _titleCtrl,
+                decoration: const InputDecoration(labelText: 'Tiêu đề'),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Vui lòng nhập tiêu đề'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _descCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Mô tả / Yêu cầu',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _maxScoreCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(labelText: 'Điểm tối đa'),
+                validator: (v) {
+                  final n = double.tryParse(v ?? '');
+                  if (n == null || n <= 0) return 'Điểm tối đa phải > 0';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Hạn nộp'),
+                subtitle: Text(
+                  _dueDate == null
+                      ? 'Không giới hạn'
+                      : formatDateTimeVi(_dueDate),
+                ),
+                trailing: TextButton(
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate:
+                          _dueDate ?? now.add(const Duration(days: 7)),
+                      firstDate: now.subtract(const Duration(days: 365)),
+                      lastDate: now.add(const Duration(days: 365 * 2)),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() {
+                        _dueDate = DateTime(
+                          picked.year,
+                          picked.month,
+                          picked.day,
+                          23,
+                          59,
+                        );
+                      });
+                    }
+                  },
+                  child: const Text('Chọn ngày'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.of(context).pop((
+                title: _titleCtrl.text,
+                description: _descCtrl.text,
+                maxScore: double.parse(_maxScoreCtrl.text.trim()),
+                dueDate: _dueDate,
+              ));
+            }
+          },
+          child: Text(existing == null ? 'Tạo' : 'Lưu'),
+        ),
+      ],
+    );
+  }
+}
+
+class _GradeSubmissionDialog extends StatefulWidget {
+  const _GradeSubmissionDialog({
+    required this.submission,
+    required this.maxScore,
+  });
+
+  final SubmissionModel submission;
+  final double maxScore;
+
+  @override
+  State<_GradeSubmissionDialog> createState() => _GradeSubmissionDialogState();
+}
+
+class _GradeSubmissionDialogState extends State<_GradeSubmissionDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _scoreCtrl;
+  late final TextEditingController _feedbackCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _scoreCtrl = TextEditingController(
+      text: widget.submission.score?.toString() ?? '',
+    );
+    _feedbackCtrl = TextEditingController(
+      text: widget.submission.feedback ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _scoreCtrl.dispose();
+    _feedbackCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = widget.submission;
+    return AlertDialog(
+      title: Text('Chấm điểm: ${sub.student?.fullName ?? sub.studentId}'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _scoreCtrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: 'Điểm (tối đa ${widget.maxScore})',
+              ),
+              validator: (v) {
+                final n = double.tryParse(v ?? '');
+                if (n == null || n < 0 || n > widget.maxScore) {
+                  return 'Nhập điểm từ 0 đến ${widget.maxScore}';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _feedbackCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Nhận xét (tuỳ chọn)',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.of(context).pop((
+                score: double.parse(_scoreCtrl.text.trim()),
+                feedback: _feedbackCtrl.text,
+              ));
+            }
+          },
+          child: const Text('Lưu điểm'),
+        ),
+      ],
     );
   }
 }

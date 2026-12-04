@@ -22,91 +22,20 @@ class LecturerExamBankView extends StatelessWidget {
   final Future<void> Function() onAssignmentCreated;
 
   Future<void> _openCreateExamDialog(BuildContext context) async {
-    final titleCtrl = TextEditingController();
-    final topicCtrl = TextEditingController(text: 'Giới hạn');
-    String subject = 'Giải tích 1';
-    final formKey = GlobalKey<FormState>();
+    final result =
+        await showDialog<({String subject, String topic, String title})>(
+          context: context,
+          builder: (_) => const _CreateExamDialog(),
+        );
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) => AlertDialog(
-          title: const Text('Tạo đề ôn mới cho kho đề'),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: subject,
-                  decoration: const InputDecoration(labelText: 'Môn học'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'Giải tích 1',
-                      child: Text('Giải tích 1'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'Giải tích 2',
-                      child: Text('Giải tích 2'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'Đại số tuyến tính',
-                      child: Text('Đại số tuyến tính'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => subject = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: topicCtrl,
-                  decoration: const InputDecoration(labelText: 'Chuyên đề'),
-                  validator: (v) => v == null || v.trim().isEmpty
-                      ? 'Nhập chuyên đề'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'Tên đề ôn'),
-                  validator: (v) =>
-                      v == null || v.trim().isEmpty ? 'Nhập tên đề ôn' : null,
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('Huỷ'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) {
-                  Navigator.of(dialogCtx).pop(true);
-                }
-              },
-              child: const Text('Tạo đề'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    final title = titleCtrl.text;
-    final topic = topicCtrl.text;
-    titleCtrl.dispose();
-    topicCtrl.dispose();
-
-    if (saved != true) return;
+    if (result == null) return;
     LearningHubStore.instance.addCustomExam(
-      subject: subject,
-      topic: topic,
-      title: title,
+      subject: result.subject,
+      topic: result.topic,
+      title: result.title,
     );
     if (context.mounted) {
-      showInfoSnackBar(context, 'Đã thêm đề "$title" vào kho đề mở.');
+      showInfoSnackBar(context, 'Đã thêm đề "${result.title}" vào kho đề mở.');
     }
   }
 
@@ -139,12 +68,16 @@ class LecturerExamBankView extends StatelessWidget {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: selectedClassId,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Chọn lớp nhận bài'),
                 items: classes
                     .map(
                       (c) => DropdownMenuItem<String>(
                         value: c.id,
-                        child: Text('${c.codeLabel} - ${c.name}'),
+                        child: Text(
+                          '${c.codeLabel} - ${c.name}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     )
                     .toList(),
@@ -268,6 +201,96 @@ class LecturerExamBankView extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _CreateExamDialog extends StatefulWidget {
+  const _CreateExamDialog();
+
+  @override
+  State<_CreateExamDialog> createState() => _CreateExamDialogState();
+}
+
+class _CreateExamDialogState extends State<_CreateExamDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _titleCtrl = TextEditingController();
+  final _topicCtrl = TextEditingController(text: 'Giới hạn');
+  String _subject = 'Giải tích 1';
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _topicCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tạo đề ôn mới cho kho đề'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: _subject,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Môn học'),
+              items: const [
+                DropdownMenuItem(
+                  value: 'Giải tích 1',
+                  child: Text('Giải tích 1'),
+                ),
+                DropdownMenuItem(
+                  value: 'Giải tích 2',
+                  child: Text('Giải tích 2'),
+                ),
+                DropdownMenuItem(
+                  value: 'Đại số tuyến tính',
+                  child: Text('Đại số tuyến tính'),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _subject = v);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _topicCtrl,
+              decoration: const InputDecoration(labelText: 'Chuyên đề'),
+              validator: (v) =>
+                  v == null || v.trim().isEmpty ? 'Nhập chuyên đề' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _titleCtrl,
+              decoration: const InputDecoration(labelText: 'Tên đề ôn'),
+              validator: (v) =>
+                  v == null || v.trim().isEmpty ? 'Nhập tên đề ôn' : null,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Huỷ'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.of(context).pop((
+                subject: _subject,
+                topic: _topicCtrl.text,
+                title: _titleCtrl.text,
+              ));
+            }
+          },
+          child: const Text('Tạo đề'),
+        ),
+      ],
     );
   }
 }
