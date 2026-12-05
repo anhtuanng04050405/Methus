@@ -1,5 +1,7 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/screen/student/exam/exam_question_review_card.dart';
+import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
+import 'package:demo_app/screen/student/exam/viva_review_widgets.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
@@ -52,6 +54,8 @@ class _StudentAssignmentWrongQuestionsScreenState
   Widget build(BuildContext context) {
     final questions = widget.examConfig.questions;
     final wrongQuestions = widget.quizData.wrongQuestionsFrom(questions);
+    final vivaRecords = widget.quizData.vivaRecords;
+    final wrongVivaRecords = widget.quizData.wrongVivaRecords;
     final eval = widget.quizData.evaluate(
       questions,
       maxScore: widget.assignment.maxScore,
@@ -99,13 +103,15 @@ class _StudentAssignmentWrongQuestionsScreenState
                     children: [
                       Expanded(
                         child: Text(
-                          wrongQuestions.isEmpty
+                          wrongQuestions.isEmpty && wrongVivaRecords.isEmpty
                               ? 'Không có câu sai'
-                              : 'Tổng ${wrongQuestions.length}/${questions.length} câu sai',
+                              : 'Tổng ${wrongQuestions.length + wrongVivaRecords.length} câu sai',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
-                            color: wrongQuestions.isEmpty
+                            color:
+                                wrongQuestions.isEmpty &&
+                                    wrongVivaRecords.isEmpty
                                 ? const Color(0xFF15803D)
                                 : const Color(0xFFB91C1C),
                           ),
@@ -137,12 +143,13 @@ class _StudentAssignmentWrongQuestionsScreenState
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      _SummaryBadge(
-                        icon: Icons.check_circle_outline_rounded,
-                        text: 'Đúng ${eval.correctCount}/${questions.length}',
-                        bg: const Color(0xFFEDF6ED),
-                        fg: const Color(0xFF15803D),
-                      ),
+                      if (questions.isNotEmpty)
+                        _SummaryBadge(
+                          icon: Icons.check_circle_outline_rounded,
+                          text: 'Đúng ${eval.correctCount}/${questions.length}',
+                          bg: const Color(0xFFEDF6ED),
+                          fg: const Color(0xFF15803D),
+                        ),
                       if (pickedWrongCount > 0)
                         _SummaryBadge(
                           icon: Icons.cancel_outlined,
@@ -157,6 +164,14 @@ class _StudentAssignmentWrongQuestionsScreenState
                           bg: const Color(0xFFF3F4F6),
                           fg: MethusSubpageAppBar.textMuted,
                         ),
+                      if (wrongVivaRecords.isNotEmpty)
+                        _SummaryBadge(
+                          icon: Icons.psychology_alt_outlined,
+                          text:
+                              'Vấn đáp sai ${wrongVivaRecords.length}/${vivaRecords.length}',
+                          bg: const Color(0xFFFEE2E2),
+                          fg: const Color(0xFFB91C1C),
+                        ),
                     ],
                   ),
                   if (widget.submission.submittedAt != null) ...[
@@ -169,54 +184,182 @@ class _StudentAssignmentWrongQuestionsScreenState
                       ),
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => StudentVivaReviewScreen(
+                              assignment: widget.assignment,
+                              submission: widget.submission,
+                            ),
+                          ),
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: MethusSubpageAppBar.forestGreen,
+                        side: const BorderSide(
+                          color: MethusSubpageAppBar.cardBorder,
+                        ),
+                      ),
+                      icon: const Icon(Icons.psychology_alt_outlined),
+                      label: const Text('Xem lại vấn đáp & Đánh giá AI'),
+                    ),
+                  ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
+            Text(
+              'Câu trắc nghiệm sai (${wrongQuestions.length})',
+              style: const TextStyle(
+                color: MethusSubpageAppBar.textPrimary,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
             if (wrongQuestions.isEmpty)
               Container(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: MethusSubpageAppBar.cardBorder),
                 ),
-                child: const Column(
+                child: const Row(
                   children: [
                     Icon(
                       Icons.verified_outlined,
-                      size: 44,
+                      size: 28,
                       color: Color(0xFF16A34A),
                     ),
-                    SizedBox(height: 10),
-                    Text(
-                      'Tuyệt vời! Bạn không làm sai câu nào trong bài này.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: MethusSubpageAppBar.textPrimary,
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Tuyệt vời! Bạn không làm sai câu trắc nghiệm nào trong bài này.',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: MethusSubpageAppBar.textPrimary,
+                        ),
                       ),
                     ),
                   ],
                 ),
               )
-            else ...[
-              Text(
-                'Các câu cần ôn lại (${wrongQuestions.length})',
-                style: const TextStyle(
-                  color: MethusSubpageAppBar.textPrimary,
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 10),
+            else
               for (final q in wrongQuestions)
                 ExamQuestionReviewCard(
                   question: q,
                   selectedLabel: widget.quizData.selectedFor(q.number),
                 ),
-            ],
+            const SizedBox(height: 18),
+            Text(
+              'Câu vấn đáp sai (${wrongVivaRecords.length})',
+              style: const TextStyle(
+                color: MethusSubpageAppBar.textPrimary,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (vivaRecords.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: MethusSubpageAppBar.cardBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.psychology_alt_outlined,
+                          color: MethusSubpageAppBar.forestGreen,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Câu vấn đáp sai với AI',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                              color: MethusSubpageAppBar.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFFFCD34D)),
+                          ),
+                          child: const Text(
+                            'Đang phát triển',
+                            style: TextStyle(
+                              color: Color(0xFFB45309),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Đang phát triển — Các câu vấn đáp làm sai sẽ hiển thị tại đây khi hệ thống vấn đáp AI được tích hợp.',
+                      style: TextStyle(
+                        color: MethusSubpageAppBar.textMuted,
+                        fontSize: 13.5,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (wrongVivaRecords.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: MethusSubpageAppBar.cardBorder),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.verified_outlined,
+                      size: 28,
+                      color: Color(0xFF16A34A),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Bạn không làm sai câu vấn đáp nào trong bài này.',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: MethusSubpageAppBar.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final record in wrongVivaRecords)
+                VivaQuestionReviewCard(record: record),
           ],
         ),
       ),

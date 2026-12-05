@@ -11,6 +11,7 @@ import 'package:demo_app/screen/lecturer/lecturer_home_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
+import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
 import 'package:demo_app/screen/student/student_home_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
@@ -814,6 +815,7 @@ void main() {
 
       expect(find.text('Kíp thi'), findsOneWidget);
       expect(find.textContaining('Bài nộp của học sinh'), findsOneWidget);
+      expect(find.text('Phân tích AI'), findsOneWidget);
       expect(find.text('Thời gian mở kíp thi'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Tải file mẫu'));
@@ -851,6 +853,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Bai lam cua em'), findsWidgets);
+
+      // Đóng sheet và kiểm tra tab Phân tích AI
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Phân tích AI'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Phân tích bài làm của học sinh bằng AI'),
+        findsOneWidget,
+      );
+      expect(find.text('Đang phát triển'), findsOneWidget);
     },
   );
 
@@ -1347,6 +1362,160 @@ void main() {
       await tester.tap(find.text('Câu sai'));
       await tester.pumpAndSettle();
       expect(find.text('Câu sai theo lớp học'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'student can review viva, see AI evaluation placeholder, and review wrong viva questions',
+    (tester) async {
+      const student = UserProfile(
+        id: _studentId,
+        email: 'tester@gmail.com',
+        fullName: 'Nguyen Van A',
+        role: 'student',
+        studentCode: 100001,
+      );
+      final classModel = ClassModel(
+        id: _classId,
+        classCode: 1,
+        courseId: _courseId,
+        lecturerId: _lecturerId,
+        name: 'IT1',
+        semester: '20261',
+        status: 'active',
+        course: const CourseModel(
+          id: _courseId,
+          courseCode: 1,
+          name: 'Giải tích 1',
+          credits: 4,
+        ),
+      );
+      final now = DateTime.now();
+      final examConfig = AssignmentExamConfig(
+        openAt: now.subtract(const Duration(minutes: 30)),
+        closeAt: now.add(const Duration(minutes: 30)),
+        durationMinutes: 45,
+        questions: const [
+          ExamQuestion(
+            number: 1,
+            question: 'Giới hạn của sin(x)/x khi x->0 là?',
+            options: [
+              ExamOption(label: 'A', text: '1', isCorrect: true),
+              ExamOption(label: 'B', text: '0', isCorrect: false),
+            ],
+          ),
+        ],
+      );
+      final assignment = AssignmentModel(
+        id: 'a-viva-review',
+        assignmentCode: 1,
+        classId: _classId,
+        title: 'Đề vấn đáp Giải tích',
+        description: examConfig.encodeDescription(),
+        maxScore: 10,
+      );
+
+      final fakeAssignments = _FakeAssignmentsService([assignment]);
+      final fakeSubmissions = _FakeSubmissionsService();
+      await fakeSubmissions.create(
+        assignmentId: assignment.id,
+        studentId: _studentId,
+        content: const StudentQuizSubmissionData(
+          answers: {'1': 'A'},
+          autoScore: 10.0,
+          vivaCompleted: true,
+        ).encodeContent(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StudentClassDetailScreen(
+            classModel: classModel,
+            studentProfile: student,
+            assignmentsService: fakeAssignments,
+            submissionsService: fakeSubmissions,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Có cả nút Xem lại vấn đáp và Xem bài làm
+      expect(find.text('Xem lại vấn đáp'), findsOneWidget);
+      expect(find.text('Xem bài làm'), findsOneWidget);
+
+      await tester.tap(find.text('Xem lại vấn đáp'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StudentVivaReviewScreen), findsOneWidget);
+      expect(find.text('Đánh giá của AI'), findsOneWidget);
+      expect(find.text('Đang phát triển'), findsAtLeastNWidgets(1));
+
+      // Quay lại và mở Xem bài làm -> cũng có thẻ Đánh giá của AI (Đang phát triển)
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xem bài làm'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StudentExamResultScreen), findsOneWidget);
+      expect(find.text('Đánh giá của AI'), findsOneWidget);
+      expect(find.text('Đang phát triển'), findsOneWidget);
+
+      // Kiểm tra mục Câu sai hiển thị câu vấn đáp sai khi có dữ liệu vivaRecords
+      final vivaSub = SubmissionModel(
+        id: 'sub-viva-wrong',
+        assignmentId: assignment.id,
+        studentId: _studentId,
+        content: const StudentQuizSubmissionData(
+          answers: {'1': 'A'},
+          autoScore: 10.0,
+          vivaCompleted: true,
+          vivaRecords: [
+            VivaQuestionRecord(
+              number: 1,
+              question: 'Vì sao lim(sin x / x) = 1?',
+              studentAnswer: 'Vì sin x ~ x khi x -> 0.',
+              isCorrect: true,
+            ),
+            VivaQuestionRecord(
+              number: 2,
+              question: 'Có dùng tương đương sin(3x) ~ 3x trong hiệu được không?',
+              studentAnswer: 'Có thể thay trực tiếp.',
+              expectedAnswer: 'Không được thay trong hiệu khi triệt tiêu bậc 1.',
+              isCorrect: false,
+            ),
+          ],
+        ).encodeContent(),
+      );
+      final vivaQuizData = StudentQuizSubmissionData.tryParse(vivaSub.content)!;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: StudentAssignmentWrongQuestionsScreen(
+            classModel: classModel,
+            assignment: assignment,
+            examConfig: examConfig,
+            submission: vivaSub,
+            quizData: vivaQuizData,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Câu vấn đáp sai (1)'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Câu vấn đáp sai (1)'), findsOneWidget);
+      expect(
+        find.textContaining('Có dùng tương đương sin(3x) ~ 3x'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Vì sao lim(sin x / x) = 1?'),
+        findsNothing,
+      );
     },
   );
 }

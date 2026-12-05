@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_ai_analysis_tab.dart';
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_exam_session_tab.dart';
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_submissions_tab.dart';
 import 'package:demo_app/screen/methus_floating_nav_bar.dart';
@@ -12,9 +13,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Màn hình chi tiết bài tập / kíp thi của Giảng viên (2 tab ở Bottom Navigation Bar):
+/// Màn hình chi tiết bài tập / kíp thi của Giảng viên (3 tab ở Bottom Navigation Bar):
 /// 1. `Kíp thi` ([LecturerExamSessionTab])
 /// 2. `Bài nộp của học sinh` ([LecturerSubmissionsTab])
+/// 3. `Phân tích AI` ([LecturerAiAnalysisTab])
 class LecturerAssignmentDetailScreen extends StatefulWidget {
   const LecturerAssignmentDetailScreen({
     super.key,
@@ -412,6 +414,11 @@ class _LecturerAssignmentDetailScreenState
             selectedIcon: Icons.fact_check,
             label: 'Bài nộp của học sinh (${_submissions.length})',
           ),
+          const MethusNavItem(
+            icon: Icons.auto_awesome_outlined,
+            selectedIcon: Icons.auto_awesome,
+            label: 'Phân tích AI',
+          ),
         ],
       ),
       body: NotificationListener<ScrollNotification>(
@@ -450,6 +457,11 @@ class _LecturerAssignmentDetailScreenState
               onRefresh: _loadSubmissions,
               onOpenDetail: _openSubmissionDetail,
               onGrade: _gradeSubmission,
+            ),
+            LecturerAiAnalysisTab(
+              assignment: _assignment,
+              examConfig: _examConfig,
+              submissions: _submissions,
             ),
           ],
         ),

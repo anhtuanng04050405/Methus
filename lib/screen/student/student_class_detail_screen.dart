@@ -4,6 +4,7 @@ import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
+import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
@@ -124,6 +125,22 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
           builder: (_) => StudentExamResultScreen(
             assignment: assignment,
             examConfig: config,
+            submission: sub,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openVivaReviewScreen(
+    AssignmentModel assignment,
+    SubmissionModel sub,
+  ) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => StudentVivaReviewScreen(
+            assignment: assignment,
             submission: sub,
           ),
         ),
@@ -401,22 +418,51 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
                                   ),
                                   label: const Text('Làm vấn đáp'),
                                 )
-                              : OutlinedButton.icon(
-                                  onPressed: () =>
-                                      _openResultScreen(assignment, config, sub),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor:
-                                        MethusSubpageAppBar.forestGreen,
-                                    side: const BorderSide(
-                                      color: MethusSubpageAppBar.cardBorder,
+                              : Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.end,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      onPressed: () => _openVivaReviewScreen(
+                                        assignment,
+                                        sub,
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor:
+                                            MethusSubpageAppBar.forestGreen,
+                                        side: const BorderSide(
+                                          color: MethusSubpageAppBar.cardBorder,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.psychology_alt_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Xem lại vấn đáp'),
                                     ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.visibility_outlined,
-                                    size: 18,
-                                  ),
-                                  label: const Text('Xem bài làm'),
+                                    OutlinedButton.icon(
+                                      onPressed: () => _openResultScreen(
+                                        assignment,
+                                        config,
+                                        sub,
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor:
+                                            MethusSubpageAppBar.forestGreen,
+                                        side: const BorderSide(
+                                          color: MethusSubpageAppBar.cardBorder,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.visibility_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Xem bài làm'),
+                                    ),
+                                  ],
                                 )),
                   ),
                 ],

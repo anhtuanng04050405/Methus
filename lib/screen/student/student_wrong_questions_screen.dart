@@ -139,12 +139,16 @@ class _StudentWrongQuestionsViewState extends State<StudentWrongQuestionsView> {
           continue;
         }
         final wrongCount = quiz.wrongQuestionsFrom(config.questions).length;
+        final wrongVivaCount = quiz.wrongVivaRecords.length;
+        final hasAnyWrong = wrongCount > 0 || wrongVivaCount > 0;
         stats[assignment.classId] = current.copyWith(
           totalAssignments: current.totalAssignments + 1,
           completedQuizCount: current.completedQuizCount + 1,
           assignmentsWithWrongCount:
-              current.assignmentsWithWrongCount + (wrongCount > 0 ? 1 : 0),
+              current.assignmentsWithWrongCount + (hasAnyWrong ? 1 : 0),
           totalWrongQuestions: current.totalWrongQuestions + wrongCount,
+          totalWrongVivaQuestions:
+              current.totalWrongVivaQuestions + wrongVivaCount,
         );
       }
 
@@ -256,9 +260,12 @@ class _StudentWrongQuestionsViewState extends State<StudentWrongQuestionsView> {
       } else if (summary == null) {
         wrongSummaryText = 'Chưa có bài hoàn thành';
         wrongSummaryColor = MethusSubpageAppBar.textMuted;
-      } else if (summary.totalWrongQuestions > 0) {
+      } else if (summary.totalWrongQuestions > 0 ||
+          summary.totalWrongVivaQuestions > 0) {
+        final totalCombined =
+            summary.totalWrongQuestions + summary.totalWrongVivaQuestions;
         wrongSummaryText =
-            '${summary.totalWrongQuestions} câu sai (${summary.assignmentsWithWrongCount} bài)';
+            '$totalCombined câu sai (${summary.assignmentsWithWrongCount} bài)';
         wrongSummaryColor = const Color(0xFFB91C1C);
       } else if (summary.completedQuizCount > 0) {
         wrongSummaryText =
@@ -340,6 +347,7 @@ class _ClassWrongSummary {
     this.completedQuizCount = 0,
     this.assignmentsWithWrongCount = 0,
     this.totalWrongQuestions = 0,
+    this.totalWrongVivaQuestions = 0,
     this.pendingVivaCount = 0,
   });
 
@@ -347,6 +355,7 @@ class _ClassWrongSummary {
   final int completedQuizCount;
   final int assignmentsWithWrongCount;
   final int totalWrongQuestions;
+  final int totalWrongVivaQuestions;
   final int pendingVivaCount;
 
   _ClassWrongSummary copyWith({
@@ -354,6 +363,7 @@ class _ClassWrongSummary {
     int? completedQuizCount,
     int? assignmentsWithWrongCount,
     int? totalWrongQuestions,
+    int? totalWrongVivaQuestions,
     int? pendingVivaCount,
   }) {
     return _ClassWrongSummary(
@@ -362,6 +372,8 @@ class _ClassWrongSummary {
       assignmentsWithWrongCount:
           assignmentsWithWrongCount ?? this.assignmentsWithWrongCount,
       totalWrongQuestions: totalWrongQuestions ?? this.totalWrongQuestions,
+      totalWrongVivaQuestions:
+          totalWrongVivaQuestions ?? this.totalWrongVivaQuestions,
       pendingVivaCount: pendingVivaCount ?? this.pendingVivaCount,
     );
   }

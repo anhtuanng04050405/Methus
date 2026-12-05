@@ -285,6 +285,20 @@ class _StudentClassWrongAssignmentsScreenState
                 ),
               if (canViewWrong && eval != null) ...[
                 _buildInfoLine(
+                  'Vấn đáp sai:',
+                  quizData.vivaRecords.isEmpty
+                      ? 'Đang phát triển'
+                      : (quizData.wrongVivaRecords.isEmpty
+                            ? 'Không có câu sai'
+                            : 'Sai ${quizData.wrongVivaRecords.length}/${quizData.vivaRecords.length} câu'),
+                  valueColor: quizData.vivaRecords.isEmpty
+                      ? const Color(0xFFB45309)
+                      : (quizData.wrongVivaRecords.isEmpty
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFB91C1C)),
+                  valueWeight: FontWeight.w600,
+                ),
+                _buildInfoLine(
                   'Số câu đúng:',
                   '${eval.correctCount}/$totalQuestions',
                 ),

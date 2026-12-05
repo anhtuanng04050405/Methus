@@ -251,6 +251,48 @@ class AssignmentExamConfig {
   }
 }
 
+/// Một câu hỏi và phần trả lời trong phiên vấn đáp AI của học sinh.
+class VivaQuestionRecord {
+  const VivaQuestionRecord({
+    required this.number,
+    required this.question,
+    this.studentAnswer,
+    this.expectedAnswer,
+    this.isCorrect,
+    this.aiFeedback,
+  });
+
+  final int number;
+  final String question;
+  final String? studentAnswer;
+  final String? expectedAnswer;
+  final bool? isCorrect;
+  final String? aiFeedback;
+
+  Map<String, dynamic> toMap() => {
+    'number': number,
+    'question': question,
+    if (studentAnswer != null && studentAnswer!.trim().isNotEmpty)
+      'studentAnswer': studentAnswer!.trim(),
+    if (expectedAnswer != null && expectedAnswer!.trim().isNotEmpty)
+      'expectedAnswer': expectedAnswer!.trim(),
+    if (isCorrect != null) 'isCorrect': isCorrect,
+    if (aiFeedback != null && aiFeedback!.trim().isNotEmpty)
+      'aiFeedback': aiFeedback!.trim(),
+  };
+
+  factory VivaQuestionRecord.fromMap(Map<String, dynamic> map) {
+    return VivaQuestionRecord(
+      number: (map['number'] as num?)?.toInt() ?? 1,
+      question: map['question']?.toString() ?? '',
+      studentAnswer: map['studentAnswer']?.toString(),
+      expectedAnswer: map['expectedAnswer']?.toString(),
+      isCorrect: map['isCorrect'] is bool ? map['isCorrect'] as bool : null,
+      aiFeedback: map['aiFeedback']?.toString(),
+    );
+  }
+}
+
 /// Dữ liệu bài làm trắc nghiệm của học sinh lưu trong `submissions.content`.
 class StudentQuizSubmissionData {
   const StudentQuizSubmissionData({
@@ -263,6 +305,8 @@ class StudentQuizSubmissionData {
     this.autoScore,
     this.vivaCompleted = false,
     this.vivaScore,
+    this.vivaAiSummary,
+    this.vivaRecords = const [],
   });
 
   static const String _envelopeKey = '_methusQuizSubV1';
@@ -282,10 +326,16 @@ class StudentQuizSubmissionData {
   final double? autoScore;
   final bool vivaCompleted;
   final double? vivaScore;
+  final String? vivaAiSummary;
+  final List<VivaQuestionRecord> vivaRecords;
 
   bool get leftScreenAutoSubmit => submitReason == reasonLeftScreen;
 
   String? selectedFor(int questionNumber) => answers['$questionNumber'];
+
+  /// Danh sách câu hỏi vấn đáp bị đánh giá sai.
+  List<VivaQuestionRecord> get wrongVivaRecords =>
+      vivaRecords.where((r) => r.isCorrect == false).toList();
 
   StudentQuizSubmissionData copyWith({
     Map<String, String>? answers,
@@ -297,6 +347,8 @@ class StudentQuizSubmissionData {
     double? autoScore,
     bool? vivaCompleted,
     double? vivaScore,
+    String? vivaAiSummary,
+    List<VivaQuestionRecord>? vivaRecords,
   }) {
     return StudentQuizSubmissionData(
       answers: answers ?? this.answers,
@@ -308,6 +360,8 @@ class StudentQuizSubmissionData {
       autoScore: autoScore ?? this.autoScore,
       vivaCompleted: vivaCompleted ?? this.vivaCompleted,
       vivaScore: vivaScore ?? this.vivaScore,
+      vivaAiSummary: vivaAiSummary ?? this.vivaAiSummary,
+      vivaRecords: vivaRecords ?? this.vivaRecords,
     );
   }
 
@@ -325,6 +379,10 @@ class StudentQuizSubmissionData {
       if (autoScore != null) 'autoScore': autoScore,
       if (vivaCompleted) 'vivaCompleted': true,
       if (vivaScore != null) 'vivaScore': vivaScore,
+      if (vivaAiSummary != null && vivaAiSummary!.trim().isNotEmpty)
+        'vivaAiSummary': vivaAiSummary!.trim(),
+      if (vivaRecords.isNotEmpty)
+        'vivaRecords': vivaRecords.map((r) => r.toMap()).toList(),
     });
   }
 
@@ -345,6 +403,17 @@ class StudentQuizSubmissionData {
           }
         }
       }
+      final rawVivaRecords = decoded['vivaRecords'];
+      final vivaRecords = rawVivaRecords is List
+          ? rawVivaRecords
+                .whereType<Map>()
+                .map(
+                  (e) => VivaQuestionRecord.fromMap(
+                    Map<String, dynamic>.from(e),
+                  ),
+                )
+                .toList()
+          : const <VivaQuestionRecord>[];
       return StudentQuizSubmissionData(
         answers: answers,
         note: decoded['note']?.toString() ?? '',
@@ -359,6 +428,8 @@ class StudentQuizSubmissionData {
         autoScore: (decoded['autoScore'] as num?)?.toDouble(),
         vivaCompleted: decoded['vivaCompleted'] == true,
         vivaScore: (decoded['vivaScore'] as num?)?.toDouble(),
+        vivaAiSummary: decoded['vivaAiSummary']?.toString(),
+        vivaRecords: vivaRecords,
       );
     } catch (_) {
       return null;

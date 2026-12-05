@@ -1,5 +1,7 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/screen/student/exam/exam_question_review_card.dart';
+import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
+import 'package:demo_app/screen/student/exam/viva_review_widgets.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
@@ -224,8 +226,40 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
                       ),
                     ),
                   ],
+                  if (quizData?.vivaCompleted == true) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => StudentVivaReviewScreen(
+                                assignment: widget.assignment,
+                                submission: sub,
+                              ),
+                            ),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: MethusSubpageAppBar.forestGreen,
+                          side: const BorderSide(
+                            color: MethusSubpageAppBar.cardBorder,
+                          ),
+                        ),
+                        icon: const Icon(Icons.psychology_alt_outlined),
+                        label: const Text('Xem lại vấn đáp'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
+            ),
+            const SizedBox(height: 14),
+            AiEvaluationCard(
+              aiSummary: quizData?.vivaAiSummary,
+              description:
+                  'Đang phát triển — Đánh giá của AI về bài làm và mức độ hiểu bài của bạn đang được phát triển.',
             ),
             const SizedBox(height: 18),
 
