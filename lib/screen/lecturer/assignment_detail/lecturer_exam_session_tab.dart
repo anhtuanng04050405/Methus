@@ -639,7 +639,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
-            hintText: 'Mặc định ($scPool câu)',
+            hintText: 'Mặc định không chọn câu hỏi nào',
             helperText: totalPool > 0 ? 'Ngân hàng hiện có: $scPool câu' : null,
             prefixIcon: const Icon(Icons.radio_button_checked_rounded, size: 19),
             suffixText: 'câu',
@@ -677,7 +677,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
-            hintText: 'Mặc định ($tfPool câu)',
+            hintText: 'Mặc định không chọn câu hỏi nào',
             helperText: totalPool > 0 ? 'Ngân hàng hiện có: $tfPool câu' : null,
             prefixIcon: const Icon(Icons.rule_rounded, size: 19),
             suffixText: 'câu',

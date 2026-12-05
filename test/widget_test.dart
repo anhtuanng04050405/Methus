@@ -1025,6 +1025,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(StudentExamTakingScreen), findsOneWidget);
 
+      // Không có nút back trên AppBar và bấm nút Back điện thoại sẽ cảnh báo, không cho thoát trang.
+      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+      final takingCtx = tester.element(find.byType(StudentExamTakingScreen));
+      await Navigator.of(takingCtx).maybePop();
+      await tester.pumpAndSettle();
+      expect(find.text('Cảnh báo rời khỏi bài thi'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dismissBackWarningButton')));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentExamTakingScreen), findsOneWidget);
+
       // Chọn đúng Câu 1 (C) và sai Câu 2 (B) -> điểm tự động 5.0 / 10.0.
       await tester.tap(find.text('C. Phương án 3').first);
       await tester.pump();

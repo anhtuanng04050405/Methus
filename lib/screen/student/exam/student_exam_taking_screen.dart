@@ -56,6 +56,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
   bool _isSubmitting = false;
   bool _hasSubmitted = false;
   bool _isConfirmDialogOpen = false;
+  bool _isBackWarningDialogOpen = false;
 
   @override
   void initState() {
@@ -98,7 +99,9 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
 
   void _triggerLeftScreenAutoSubmit() {
     if (_isSubmitting || _hasSubmitted) return;
-    if (_isConfirmDialogOpen && mounted && Navigator.of(context).canPop()) {
+    if ((_isConfirmDialogOpen || _isBackWarningDialogOpen) &&
+        mounted &&
+        Navigator.of(context).canPop()) {
       Navigator.of(context).pop(false);
     }
     unawaited(
@@ -337,7 +340,45 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
   }
 
   void _handleBackAttempt() {
-    _triggerLeftScreenAutoSubmit();
+    if (_isSubmitting || _hasSubmitted || _isBackWarningDialogOpen || !mounted) {
+      return;
+    }
+    _isBackWarningDialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(
+            Icons.warning_amber_rounded,
+            color: Color(0xFFB45309),
+            size: 32,
+          ),
+          title: const Text(
+            'Cảnh báo rời khỏi bài thi',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+          ),
+          content: const Text(
+            'Bạn không được phép quay lại trang trước trong khi đang làm bài thi.\n'
+            'Vui lòng tiếp tục làm bài hoặc nhấn "Nộp bài" khi đã hoàn thành.',
+            style: TextStyle(height: 1.45),
+          ),
+          actions: [
+            FilledButton(
+              key: const ValueKey('dismissBackWarningButton'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              style: FilledButton.styleFrom(
+                backgroundColor: MethusSubpageAppBar.forestGreen,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Tiếp tục làm bài'),
+            ),
+          ],
+        ),
+      ).whenComplete(() {
+        _isBackWarningDialogOpen = false;
+      }),
+    );
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
@@ -366,7 +407,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
         appBar: MethusSubpageAppBar(
           title: widget.assignment.title,
           scrollProgress: _scrollProgress,
-          onBack: _handleBackAttempt,
+          showBackButton: false,
           trailingWidget: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
