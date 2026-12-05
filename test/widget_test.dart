@@ -1906,7 +1906,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Bấm "Thêm câu hỏi từ file Word" trong cùng 1 form Cấu hình đề thi
+      // Mở mục "Cấu hình đề thi" (>) (mặc định đang thu gọn) rồi bấm "Thêm câu hỏi từ file Word"
+      await tester.tap(find.byKey(const ValueKey('sectionExamConfigToggle')));
+      await tester.pumpAndSettle();
+
       final appendBtn = find.byKey(const ValueKey('appendDocxButton'));
       await tester.ensureVisible(appendBtn);
       await tester.pumpAndSettle();

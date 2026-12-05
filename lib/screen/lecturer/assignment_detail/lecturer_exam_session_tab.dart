@@ -65,7 +65,7 @@ class LecturerExamSessionTab extends StatefulWidget {
 class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
   static const _presetMinutes = [15, 30, 45, 60, 90];
 
-  bool _isConfigSectionExpanded = true;
+  bool _isConfigSectionExpanded = false;
   bool _isQuestionListExpanded = false;
 
   ({String label, Color bg, Color fg}) _scheduleStatusBadge() {
@@ -524,8 +524,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
               ),
               padding: const EdgeInsets.all(20),
               child: const Text(
-                'Chưa có câu hỏi nào được tải lên.\n'
-                'Mở mục "Tải câu hỏi" ở trên để nhập đề hoặc thêm câu hỏi từ file Word (.docx).',
+                'Chưa có câu hỏi nào được tải lên.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: MethusSubpageAppBar.textMuted,
@@ -582,14 +581,14 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
         const Row(
           children: [
             Icon(
-              Icons.settings_applications_outlined,
+              Icons.settings,
               color: MethusSubpageAppBar.forestGreen,
               size: 20,
             ),
             SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Phân bổ & đảo câu hỏi',
+                'Cấu hình đề thi',
                 style: TextStyle(
                   color: MethusSubpageAppBar.textPrimary,
                   fontSize: 15.5,
@@ -618,15 +617,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
               'Đảo câu hỏi cho mỗi thí sinh',
               style: TextStyle(
                 color: MethusSubpageAppBar.textPrimary,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: const Text(
-              'Tự động trộn thứ tự câu hỏi và chọn ngẫu nhiên từ ngân hàng câu hỏi.',
-              style: TextStyle(
-                color: MethusSubpageAppBar.textMuted,
-                fontSize: 12,
+                fontSize: 14.5,
               ),
             ),
           ),
@@ -648,9 +639,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
-            hintText: totalPool > 0
-                ? 'Để trống = dùng toàn bộ ($scPool câu)'
-                : 'Nhập số câu hỏi trắc nghiệm',
+            hintText: 'Mặc định ($scPool câu)',
             helperText: totalPool > 0 ? 'Ngân hàng hiện có: $scPool câu' : null,
             prefixIcon: const Icon(Icons.radio_button_checked_rounded, size: 19),
             suffixText: 'câu',
@@ -673,7 +662,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
         ),
         const SizedBox(height: 12),
         const Text(
-          'Số câu Đúng / Sai',
+          'Số câu Đúng/Sai',
           style: TextStyle(
             color: MethusSubpageAppBar.textPrimary,
             fontSize: 13,
@@ -688,9 +677,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
-            hintText: totalPool > 0
-                ? 'Để trống = dùng toàn bộ ($tfPool câu)'
-                : 'Nhập số câu Đúng / Sai',
+            hintText: 'Mặc định ($tfPool câu)',
             helperText: totalPool > 0 ? 'Ngân hàng hiện có: $tfPool câu' : null,
             prefixIcon: const Icon(Icons.rule_rounded, size: 19),
             suffixText: 'câu',
