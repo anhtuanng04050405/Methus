@@ -8,13 +8,17 @@ class ExamQuestionReviewCard extends StatelessWidget {
   const ExamQuestionReviewCard({
     super.key,
     required this.question,
+    this.displayNumber,
     this.selectedLabel,
     this.trueFalseSelections,
   });
 
   final ExamQuestion question;
+  final int? displayNumber;
   final String? selectedLabel;
   final Map<String, bool>? trueFalseSelections;
+
+  int get _shownNumber => displayNumber ?? question.number;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +54,7 @@ class ExamQuestionReviewCard extends StatelessWidget {
                 child: LatexText(
                   question.question,
                   prefixSpan: TextSpan(
-                    text: 'Câu ${question.number}. ',
+                    text: 'Câu $_shownNumber. ',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: MethusSubpageAppBar.forestGreen,
@@ -131,7 +135,7 @@ class ExamQuestionReviewCard extends StatelessWidget {
                 child: LatexText(
                   question.question,
                   prefixSpan: TextSpan(
-                    text: 'Câu ${question.number}. ',
+                    text: 'Câu $_shownNumber. ',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: MethusSubpageAppBar.forestGreen,

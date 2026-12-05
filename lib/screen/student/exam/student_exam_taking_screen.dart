@@ -50,6 +50,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
 
   late final DateTime _startedAt;
   late final DateTime _deadline;
+  late final List<ExamQuestion> _examQuestions;
   Timer? _countdownTimer;
   int _remainingSeconds = 0;
   bool _isSubmitting = false;
@@ -61,6 +62,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _submissionsService = widget.submissionsService ?? SubmissionsService();
+    _examQuestions = widget.examConfig.generateAttemptQuestions();
     _startedAt = DateTime.now();
     _deadline = widget.overrideDurationForTest != null
         ? _startedAt.add(widget.overrideDurationForTest!)
@@ -195,7 +197,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
 
   int get _answeredQuestionCount {
     var count = 0;
-    for (final q in widget.examConfig.questions) {
+    for (final q in _examQuestions) {
       if (q.isTrueFalse) {
         final tf = _trueFalseAnswers['${q.number}'];
         if (tf != null && tf.isNotEmpty) count++;
@@ -209,7 +211,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
 
   Future<void> _confirmAndSubmit() async {
     if (_isSubmitting || _hasSubmitted) return;
-    final total = widget.examConfig.questions.length;
+    final total = _examQuestions.length;
     final answered = _answeredQuestionCount;
     final unanswered = total - answered;
 
@@ -263,7 +265,8 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
         (autoSubmitted
             ? StudentQuizSubmissionData.reasonTimeout
             : StudentQuizSubmissionData.reasonManual);
-    final questions = widget.examConfig.questions;
+    final questions = _examQuestions;
+    final selectedNumbers = questions.map((q) => q.number).toList();
     final now = DateTime.now();
     final tfCopy = {
       for (final entry in _trueFalseAnswers.entries)
@@ -272,11 +275,13 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
     final draft = StudentQuizSubmissionData(
       answers: _answers,
       trueFalseAnswers: tfCopy,
+      selectedQuestionNumbers: selectedNumbers,
     );
     final eval = draft.evaluate(questions, maxScore: widget.assignment.maxScore);
     final finalData = StudentQuizSubmissionData(
       answers: Map<String, String>.from(_answers),
       trueFalseAnswers: tfCopy,
+      selectedQuestionNumbers: selectedNumbers,
       autoSubmitted: autoSubmitted,
       submitReason: effectiveReason,
       startedAt: _startedAt,
@@ -294,6 +299,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
           quizAnswers: {
             'answers': finalData.answers,
             if (tfCopy.isNotEmpty) 'trueFalseAnswers': tfCopy,
+            if (selectedNumbers.isNotEmpty) 'questionNumbers': selectedNumbers,
           },
           autoScore: eval.autoScore,
           submitReason: effectiveReason,
@@ -345,7 +351,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final questions = widget.examConfig.questions;
+    final questions = _examQuestions;
     final isUrgent = _remainingSeconds <= 60;
 
     return PopScope(
@@ -465,7 +471,8 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
                 ),
               ),
               const SizedBox(height: 14),
-              for (final q in questions) _buildQuestionCard(q),
+              for (var i = 0; i < questions.length; i++)
+                _buildQuestionCard(questions[i], i + 1),
               const SizedBox(height: 8),
               SizedBox(
                 height: 48,
@@ -495,7 +502,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
     );
   }
 
-  Widget _buildQuestionCard(ExamQuestion q) {
+  Widget _buildQuestionCard(ExamQuestion q, int displayNumber) {
     final picked = _answers['${q.number}'];
     final tfMap = _trueFalseAnswers['${q.number}'] ?? const <String, bool>{};
 
@@ -517,7 +524,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
                 child: LatexText(
                   q.question,
                   prefixSpan: TextSpan(
-                    text: 'Câu ${q.number}. ',
+                    text: 'Câu $displayNumber. ',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: MethusSubpageAppBar.forestGreen,

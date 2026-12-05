@@ -52,7 +52,12 @@ class _StudentAssignmentWrongQuestionsScreenState
 
   @override
   Widget build(BuildContext context) {
-    final questions = widget.examConfig.questions;
+    final questions = widget.examConfig.resolveQuestionsForSubmission(
+      widget.quizData,
+    );
+    final displayNumberByBankId = <int, int>{
+      for (var i = 0; i < questions.length; i++) questions[i].number: i + 1,
+    };
     final wrongQuestions = widget.quizData.wrongQuestionsFrom(questions);
     final interviewRecords = widget.quizData.interviewRecords;
     final wrongInterviewRecords = widget.quizData.wrongInterviewRecords;
@@ -255,6 +260,7 @@ class _StudentAssignmentWrongQuestionsScreenState
               for (final q in wrongQuestions)
                 ExamQuestionReviewCard(
                   question: q,
+                  displayNumber: displayNumberByBankId[q.number] ?? q.number,
                   selectedLabel: widget.quizData.selectedFor(q.number),
                   trueFalseSelections: widget.quizData.trueFalseFor(q.number),
                 ),

@@ -122,8 +122,9 @@ class LecturerSubmissionsTab extends StatelessWidget {
     final studentName = sub.student?.fullName ?? 'Học sinh';
     final studentCode = sub.student?.studentCodeText ?? 'N/A';
     final quizData = StudentQuizSubmissionData.resolveFromSubmission(sub);
+    final examQuestions = examConfig.resolveQuestionsForSubmission(quizData);
     final eval = quizData?.evaluate(
-      examConfig.questions,
+      examQuestions,
       maxScore: assignment.maxScore,
     );
     final effectiveScore = resolveSubmissionScore(
@@ -377,7 +378,7 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final studentName = submission.student?.fullName ?? 'Học sinh';
     final studentCode = submission.student?.studentCodeText ?? 'N/A';
-    final questions = examConfig.questions;
+    final questions = examConfig.resolveQuestionsForSubmission(quizData);
     final effectiveScore = resolveSubmissionScore(
       submission,
       examConfig,
@@ -459,11 +460,16 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
                         ),
                       ),
                     if (quizData != null && questions.isNotEmpty)
-                      for (final q in questions)
+                      for (var i = 0; i < questions.length; i++)
                         _buildQuestionReviewItem(
-                          q,
-                          selectedLabel: quizData!.selectedFor(q.number),
-                          trueFalseSelections: quizData!.trueFalseFor(q.number),
+                          questions[i],
+                          displayNumber: i + 1,
+                          selectedLabel: quizData!.selectedFor(
+                            questions[i].number,
+                          ),
+                          trueFalseSelections: quizData!.trueFalseFor(
+                            questions[i].number,
+                          ),
                         )
                     else ...[
                       if (submission.content != null &&
@@ -519,9 +525,11 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
 
   Widget _buildQuestionReviewItem(
     ExamQuestion q, {
+    int? displayNumber,
     String? selectedLabel,
     Map<String, bool>? trueFalseSelections,
   }) {
+    final shownNum = displayNumber ?? q.number;
     if (q.isTrueFalse) {
       var matchedCount = 0;
       var answeredCount = 0;
@@ -551,7 +559,7 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
                   child: LatexText(
                     q.question,
                     prefixSpan: TextSpan(
-                      text: 'Câu ${q.number}. ',
+                      text: 'Câu $shownNum. ',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         color: MethusSubpageAppBar.forestGreen,
@@ -654,7 +662,7 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
                 child: LatexText(
                   q.question,
                   prefixSpan: TextSpan(
-                    text: 'Câu ${q.number}. ',
+                    text: 'Câu $shownNum. ',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: MethusSubpageAppBar.forestGreen,

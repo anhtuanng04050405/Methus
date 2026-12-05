@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
@@ -127,6 +128,9 @@ class AssignmentExamConfig {
     this.durationMinutes,
     this.sourceFileName,
     this.questions = const [],
+    this.shuffleQuestions = false,
+    this.questionsPerExam,
+    this.trueFalseCount,
   });
 
   static const String _envelopeKey = '_methusExamV1';
@@ -141,9 +145,144 @@ class AssignmentExamConfig {
   final String? sourceFileName;
   final List<ExamQuestion> questions;
 
+  /// Có đảo thứ tự câu hỏi cho mỗi lần vào làm bài hay không.
+  final bool shuffleQuestions;
+
+  /// Số câu hỏi trong 1 đề thi (`null` hoặc `<= 0` = dùng toàn bộ ngân hàng câu hỏi).
+  final int? questionsPerExam;
+
+  /// Số câu hỏi Đúng/Sai trong 1 đề (`null` = tự động phân bổ theo tỷ lệ ngân hàng).
+  final int? trueFalseCount;
+
   bool get hasQuestions => questions.isNotEmpty;
 
   bool get hasFullWindow => openAt != null && closeAt != null;
+
+  int get singleChoicePoolCount =>
+      questions.where((q) => !q.isTrueFalse).length;
+
+  int get trueFalsePoolCount => questions.where((q) => q.isTrueFalse).length;
+
+  /// Số câu hỏi thực tế trong 1 đề thi.
+  int get effectiveQuestionCount {
+    if (questions.isEmpty) return 0;
+    if (questionsPerExam == null || questionsPerExam! <= 0) {
+      return questions.length;
+    }
+    return questionsPerExam!.clamp(1, questions.length);
+  }
+
+  /// Giới hạn hợp lệ `[min, max]` của số câu Đúng/Sai khi chọn [totalInExam] câu từ ngân hàng.
+  static ({int min, int max}) trueFalseBoundsFor(
+    int totalInExam, {
+    required int totalPool,
+    required int trueFalsePool,
+  }) {
+    if (totalInExam <= 0 || totalPool <= 0 || trueFalsePool <= 0) {
+      return (min: 0, max: 0);
+    }
+    final clampedTotal = totalInExam.clamp(0, totalPool);
+    final singleChoicePool = (totalPool - trueFalsePool).clamp(0, totalPool);
+    final minTf = max(0, clampedTotal - singleChoicePool);
+    final maxTf = min(clampedTotal, trueFalsePool);
+    return (min: minTf, max: maxTf);
+  }
+
+  /// Tự động phân bổ số câu Đúng/Sai theo tỷ lệ ngân hàng khi giảng viên nhập số lượng câu hỏi.
+  static int autoSplitTrueFalseCount(
+    int totalInExam, {
+    required int totalPool,
+    required int trueFalsePool,
+  }) {
+    final bounds = trueFalseBoundsFor(
+      totalInExam,
+      totalPool: totalPool,
+      trueFalsePool: trueFalsePool,
+    );
+    if (bounds.max <= 0) return 0;
+    final clampedTotal = totalInExam.clamp(0, totalPool);
+    final proportional = ((clampedTotal * trueFalsePool) / totalPool).round();
+    return proportional.clamp(bounds.min, bounds.max);
+  }
+
+  /// Phân bổ số câu Trắc nghiệm và Đúng/Sai hiệu lực trong 1 đề thi.
+  ({int total, int singleChoice, int trueFalse}) get effectiveDistribution {
+    final total = effectiveQuestionCount;
+    if (total == 0) {
+      return (total: 0, singleChoice: 0, trueFalse: 0);
+    }
+    final tfPool = trueFalsePoolCount;
+    final bounds = trueFalseBoundsFor(
+      total,
+      totalPool: questions.length,
+      trueFalsePool: tfPool,
+    );
+    final rawTf =
+        trueFalseCount ??
+        autoSplitTrueFalseCount(
+          total,
+          totalPool: questions.length,
+          trueFalsePool: tfPool,
+        );
+    final tf = rawTf.clamp(bounds.min, bounds.max);
+    return (total: total, singleChoice: total - tf, trueFalse: tf);
+  }
+
+  /// Sinh danh sách câu hỏi cho một lượt làm bài theo cấu hình (số câu, phân bổ Đúng/Sai, đảo câu).
+  List<ExamQuestion> generateAttemptQuestions({Random? random}) {
+    if (questions.isEmpty) return const [];
+    final dist = effectiveDistribution;
+    final rng = random ?? Random();
+
+    final scPool = questions.where((q) => !q.isTrueFalse).toList();
+    final tfPool = questions.where((q) => q.isTrueFalse).toList();
+
+    if (shuffleQuestions) {
+      scPool.shuffle(rng);
+      tfPool.shuffle(rng);
+    }
+
+    final picked = <ExamQuestion>[
+      ...scPool.take(dist.singleChoice),
+      ...tfPool.take(dist.trueFalse),
+    ];
+
+    if (shuffleQuestions) {
+      picked.shuffle(rng);
+    } else {
+      final orderMap = <int, int>{
+        for (var i = 0; i < questions.length; i++) questions[i].number: i,
+      };
+      picked.sort(
+        (a, b) => (orderMap[a.number] ?? a.number).compareTo(
+          orderMap[b.number] ?? b.number,
+        ),
+      );
+    }
+
+    return List<ExamQuestion>.unmodifiable(picked);
+  }
+
+  /// Lấy đúng danh sách câu hỏi (và đúng thứ tự) mà học sinh đã làm trong bài nộp [quizData].
+  List<ExamQuestion> resolveQuestionsForSubmission(
+    StudentQuizSubmissionData? quizData,
+  ) {
+    if (questions.isEmpty) return const [];
+    final selectedNums = quizData?.selectedQuestionNumbers ?? const <int>[];
+    if (selectedNums.isEmpty) return questions;
+
+    final byNumber = <int, ExamQuestion>{
+      for (final q in questions) q.number: q,
+    };
+    final resolved = <ExamQuestion>[];
+    for (final num in selectedNums) {
+      final q = byNumber[num];
+      if (q != null) {
+        resolved.add(q);
+      }
+    }
+    return resolved.isNotEmpty ? resolved : questions;
+  }
 
   /// Số phút làm bài hiệu lực (nếu chưa nhập riêng thì suy ra từ khoảng mở kíp hoặc mặc định 45 phút).
   int get effectiveDurationMinutes {
@@ -198,6 +337,11 @@ class AssignmentExamConfig {
     bool clearDuration = false,
     String? sourceFileName,
     List<ExamQuestion>? questions,
+    bool? shuffleQuestions,
+    int? questionsPerExam,
+    bool clearQuestionsPerExam = false,
+    int? trueFalseCount,
+    bool clearTrueFalseCount = false,
   }) {
     return AssignmentExamConfig(
       note: note ?? this.note,
@@ -208,6 +352,13 @@ class AssignmentExamConfig {
           : (durationMinutes ?? this.durationMinutes),
       sourceFileName: sourceFileName ?? this.sourceFileName,
       questions: questions ?? this.questions,
+      shuffleQuestions: shuffleQuestions ?? this.shuffleQuestions,
+      questionsPerExam: clearQuestionsPerExam
+          ? null
+          : (questionsPerExam ?? this.questionsPerExam),
+      trueFalseCount: clearTrueFalseCount
+          ? null
+          : (trueFalseCount ?? this.trueFalseCount),
     );
   }
 
@@ -216,7 +367,10 @@ class AssignmentExamConfig {
     if (!hasQuestions &&
         openAt == null &&
         closeAt == null &&
-        durationMinutes == null) {
+        durationMinutes == null &&
+        !shuffleQuestions &&
+        questionsPerExam == null &&
+        trueFalseCount == null) {
       return trimmedNote;
     }
     return jsonEncode({
@@ -228,6 +382,11 @@ class AssignmentExamConfig {
         'durationMinutes': durationMinutes,
       if (sourceFileName != null && sourceFileName!.trim().isNotEmpty)
         'fileName': sourceFileName!.trim(),
+      if (shuffleQuestions) 'shuffleQuestions': true,
+      if (questionsPerExam != null && questionsPerExam! > 0)
+        'questionsPerExam': questionsPerExam,
+      if (trueFalseCount != null && trueFalseCount! >= 0)
+        'trueFalseCount': trueFalseCount,
       if (questions.isNotEmpty)
         'questions': questions.map((q) => q.toMap()).toList(),
     });
@@ -248,6 +407,9 @@ class AssignmentExamConfig {
               ? assignment.dueDate?.toLocal()
               : DateTime.tryParse(map['closeAt'].toString())?.toLocal();
           final durationMinutes = (map['durationMinutes'] as num?)?.toInt();
+          final shuffleQuestions = map['shuffleQuestions'] == true;
+          final questionsPerExam = (map['questionsPerExam'] as num?)?.toInt();
+          final trueFalseCount = (map['trueFalseCount'] as num?)?.toInt();
           final parsedQuestions = rawQuestions is List
               ? rawQuestions
                     .whereType<Map>()
@@ -267,6 +429,9 @@ class AssignmentExamConfig {
             durationMinutes: durationMinutes,
             sourceFileName: map['fileName']?.toString(),
             questions: fallbackQuestions,
+            shuffleQuestions: shuffleQuestions,
+            questionsPerExam: questionsPerExam,
+            trueFalseCount: trueFalseCount,
           );
         }
       } catch (_) {}
@@ -285,6 +450,7 @@ class StudentQuizSubmissionData {
   const StudentQuizSubmissionData({
     required this.answers,
     this.trueFalseAnswers = const {},
+    this.selectedQuestionNumbers = const [],
     this.note = '',
     this.autoSubmitted = false,
     this.submitReason,
@@ -305,11 +471,14 @@ class StudentQuizSubmissionData {
   static const String reasonTimeout = 'timeout';
   static const String reasonLeftScreen = 'left_screen';
 
-  /// Map từ số thứ tự câu hỏi (`'1'`, `'2'`...) sang nhãn đáp án đã chọn (`'A'`, `'B'`...) cho câu trắc nghiệm 1 lựa chọn.
+  /// Map từ số thứ tự câu hỏi trong ngân hàng (`'1'`, `'2'`...) sang nhãn đáp án đã chọn (`'A'`, `'B'`...) cho câu trắc nghiệm 1 lựa chọn.
   final Map<String, String> answers;
 
   /// Map từ số thứ tự câu hỏi Đúng/Sai (`'3'`...) sang `{ 'A': true, 'B': false, ... }`.
   final Map<String, Map<String, bool>> trueFalseAnswers;
+
+  /// Danh sách số thứ tự câu hỏi (theo thứ tự đã đảo/chọn) xuất hiện trong đề thi của thí sinh này.
+  final List<int> selectedQuestionNumbers;
 
   final String note;
   final bool autoSubmitted;
@@ -350,6 +519,7 @@ class StudentQuizSubmissionData {
   StudentQuizSubmissionData copyWith({
     Map<String, String>? answers,
     Map<String, Map<String, bool>>? trueFalseAnswers,
+    List<int>? selectedQuestionNumbers,
     String? note,
     bool? autoSubmitted,
     String? submitReason,
@@ -365,6 +535,8 @@ class StudentQuizSubmissionData {
     return StudentQuizSubmissionData(
       answers: answers ?? this.answers,
       trueFalseAnswers: trueFalseAnswers ?? this.trueFalseAnswers,
+      selectedQuestionNumbers:
+          selectedQuestionNumbers ?? this.selectedQuestionNumbers,
       note: note ?? this.note,
       autoSubmitted: autoSubmitted ?? this.autoSubmitted,
       submitReason: submitReason ?? this.submitReason,
@@ -383,6 +555,8 @@ class StudentQuizSubmissionData {
     _envelopeKey: 1,
     'answers': answers,
     if (trueFalseAnswers.isNotEmpty) 'trueFalseAnswers': trueFalseAnswers,
+    if (selectedQuestionNumbers.isNotEmpty)
+      'questionNumbers': selectedQuestionNumbers,
     if (note.trim().isNotEmpty) 'note': note.trim(),
     if (autoSubmitted) 'autoSubmitted': true,
     if (submitReason != null && submitReason!.trim().isNotEmpty)
@@ -438,6 +612,13 @@ class StudentQuizSubmissionData {
           }
         }
       }
+      final rawQuestionNumbers = decoded['questionNumbers'];
+      final selectedQuestionNumbers = rawQuestionNumbers is List
+          ? rawQuestionNumbers
+                .map((e) => (e is num) ? e.toInt() : int.tryParse(e.toString()))
+                .whereType<int>()
+                .toList()
+          : const <int>[];
       final rawInterviewRecords =
           decoded['interviewRecords'] ?? decoded['vivaRecords'];
       final interviewRecords = rawInterviewRecords is List
@@ -455,6 +636,7 @@ class StudentQuizSubmissionData {
       return StudentQuizSubmissionData(
         answers: answers,
         trueFalseAnswers: trueFalseAnswers,
+        selectedQuestionNumbers: selectedQuestionNumbers,
         note: decoded['note']?.toString() ?? '',
         autoSubmitted: decoded['autoSubmitted'] == true,
         submitReason: decoded['submitReason']?.toString(),
@@ -518,8 +700,9 @@ class StudentQuizSubmissionData {
   }
 
   /// Chấm điểm tự động dựa trên đáp án chuẩn của đề thi và thang điểm [maxScore].
-  /// - Câu trắc nghiệm 1 lựa chọn: đúng hết = 1.0 điểm câu.
-  /// - Câu Đúng/Sai nhiều ý: tính tỉ lệ số ý trả lời đúng trên tổng số ý của câu.
+  /// - Điểm số chia đều cho tất cả các câu hỏi (`maxScore / questions.length`).
+  /// - Câu trắc nghiệm 1 lựa chọn: đúng đáp án = trọn điểm câu.
+  /// - Câu Đúng/Sai nhiều ý: chỉ được điểm khi trả lời đúng hết tất cả các ý.
   QuizEvaluationResult evaluate(
     List<ExamQuestion> questions, {
     required double maxScore,
@@ -534,7 +717,6 @@ class StudentQuizSubmissionData {
     }
     var answered = 0;
     var correct = 0;
-    var totalCredit = 0.0;
     for (final q in questions) {
       if (q.isTrueFalse) {
         final tfMap = trueFalseFor(q.number);
@@ -549,7 +731,6 @@ class StudentQuizSubmissionData {
               matched++;
             }
           }
-          totalCredit += matched / q.options.length;
           if (matched == q.options.length) {
             correct++;
           }
@@ -561,12 +742,11 @@ class StudentQuizSubmissionData {
           final right = q.correctLabel?.toUpperCase();
           if (right != null && picked == right) {
             correct++;
-            totalCredit += 1.0;
           }
         }
       }
     }
-    final rawScore = (totalCredit / questions.length) * maxScore;
+    final rawScore = (correct / questions.length) * maxScore;
     final roundedScore = double.parse(rawScore.toStringAsFixed(2));
     return (
       answeredCount: answered,
@@ -624,8 +804,9 @@ double? resolveSubmissionScore(
   if (sub.score != null) return sub.score;
   final quiz = StudentQuizSubmissionData.resolveFromSubmission(sub);
   if (quiz == null) return null;
-  if (examConfig.questions.isNotEmpty) {
-    return quiz.evaluate(examConfig.questions, maxScore: maxScore).autoScore;
+  final examQuestions = examConfig.resolveQuestionsForSubmission(quiz);
+  if (examQuestions.isNotEmpty) {
+    return quiz.evaluate(examQuestions, maxScore: maxScore).autoScore;
   }
   return quiz.autoScore;
 }

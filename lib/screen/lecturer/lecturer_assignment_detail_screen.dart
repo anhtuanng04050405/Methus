@@ -51,12 +51,15 @@ class _LecturerAssignmentDetailScreenState
   late final AssignmentsService _assignmentsService;
   late final SubmissionsService _submissionsService;
   late final TextEditingController _durationCtrl;
+  late final TextEditingController _singleChoiceCountCtrl;
+  late final TextEditingController _trueFalseCountCtrl;
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
 
   late AssignmentModel _assignment;
   late AssignmentExamConfig _examConfig;
   DateTime? _openAtDraft;
   DateTime? _closeAtDraft;
+  bool _shuffleQuestionsDraft = false;
 
   int _selectedTab = 0;
   List<SubmissionModel> _submissions = [];
@@ -74,17 +77,30 @@ class _LecturerAssignmentDetailScreenState
     _examConfig = AssignmentExamConfig.fromAssignment(_assignment);
     _openAtDraft = _examConfig.openAt;
     _closeAtDraft = _examConfig.closeAt;
+    _shuffleQuestionsDraft = _examConfig.shuffleQuestions;
     _durationCtrl = TextEditingController(
       text: (_examConfig.durationMinutes ?? 45).toString(),
     )..addListener(() {
         if (mounted) setState(() {});
       });
+    final hasExplicitDistribution =
+        _examConfig.questionsPerExam != null ||
+        _examConfig.trueFalseCount != null;
+    final dist = _examConfig.effectiveDistribution;
+    _singleChoiceCountCtrl = TextEditingController(
+      text: hasExplicitDistribution ? dist.singleChoice.toString() : '',
+    );
+    _trueFalseCountCtrl = TextEditingController(
+      text: hasExplicitDistribution ? dist.trueFalse.toString() : '',
+    );
     unawaited(_loadSubmissions());
   }
 
   @override
   void dispose() {
     _durationCtrl.dispose();
+    _singleChoiceCountCtrl.dispose();
+    _trueFalseCountCtrl.dispose();
     _scrollProgress.dispose();
     super.dispose();
   }
@@ -155,6 +171,67 @@ class _LecturerAssignmentDetailScreenState
     setState(() => _closeAtDraft = picked);
   }
 
+  ({int? questionsPerExam, int? trueFalseCount, String? error})
+  _parseExamDistributionDraft(List<ExamQuestion> questions) {
+    final rawSc = _singleChoiceCountCtrl.text.trim();
+    final rawTf = _trueFalseCountCtrl.text.trim();
+    if (rawSc.isEmpty && rawTf.isEmpty) {
+      return (questionsPerExam: null, trueFalseCount: null, error: null);
+    }
+
+    final scPool = questions.where((q) => !q.isTrueFalse).length;
+    final tfPool = questions.where((q) => q.isTrueFalse).length;
+
+    final parsedSc = rawSc.isEmpty ? 0 : int.tryParse(rawSc);
+    if (parsedSc == null || parsedSc < 0) {
+      return (
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error: 'Số câu hỏi trắc nghiệm phải là số nguyên không âm.',
+      );
+    }
+    if (questions.isNotEmpty && parsedSc > scPool) {
+      return (
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error:
+            'Số câu hỏi trắc nghiệm ($parsedSc) vượt quá ngân hàng hiện có ($scPool câu).',
+      );
+    }
+
+    final parsedTf = rawTf.isEmpty ? 0 : int.tryParse(rawTf);
+    if (parsedTf == null || parsedTf < 0) {
+      return (
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error: 'Số câu Đúng / Sai phải là số nguyên không âm.',
+      );
+    }
+    if (questions.isNotEmpty && parsedTf > tfPool) {
+      return (
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error:
+            'Số câu Đúng / Sai ($parsedTf) vượt quá ngân hàng hiện có ($tfPool câu).',
+      );
+    }
+
+    final total = parsedSc + parsedTf;
+    if (total <= 0) {
+      return (
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error: 'Tổng số câu hỏi trong 1 đề phải lớn hơn 0.',
+      );
+    }
+
+    return (
+      questionsPerExam: total,
+      trueFalseCount: parsedTf,
+      error: null,
+    );
+  }
+
   Future<void> _saveSchedule() async {
     if (_isSavingSchedule) return;
     final durationMins = int.tryParse(_durationCtrl.text.trim());
@@ -181,6 +258,11 @@ class _LecturerAssignmentDetailScreenState
       );
       return;
     }
+    final draft = _parseExamDistributionDraft(_examConfig.questions);
+    if (draft.error != null) {
+      showErrorMessageSnackBar(context, draft.error!);
+      return;
+    }
 
     setState(() => _isSavingSchedule = true);
     try {
@@ -191,6 +273,9 @@ class _LecturerAssignmentDetailScreenState
         durationMinutes: durationMins,
         sourceFileName: _examConfig.sourceFileName,
         questions: _examConfig.questions,
+        shuffleQuestions: _shuffleQuestionsDraft,
+        questionsPerExam: draft.questionsPerExam,
+        trueFalseCount: draft.trueFalseCount,
       );
       final updated = await _assignmentsService.update(
         _assignment.id,
@@ -255,7 +340,7 @@ class _LecturerAssignmentDetailScreenState
     }
   }
 
-  Future<void> _importQuestionsFromDocx() async {
+  Future<void> _importQuestionsFromDocx({bool append = false}) async {
     if (_isImportingDocx) return;
 
     ({String name, Uint8List bytes})? picked;
@@ -264,7 +349,9 @@ class _LecturerAssignmentDetailScreenState
         picked = await widget.onPickDocxFile!();
       } else {
         final file = await FilePicker.pickFile(
-          dialogTitle: 'Chọn file Word đề trắc nghiệm (.docx)',
+          dialogTitle: append
+              ? 'Chọn file Word để thêm câu hỏi (.docx)'
+              : 'Chọn file Word đề trắc nghiệm (.docx)',
           type: FileType.custom,
           allowedExtensions: const ['docx'],
         );
@@ -282,9 +369,9 @@ class _LecturerAssignmentDetailScreenState
 
     if (picked == null || !mounted) return;
 
-    final List<ExamQuestion> questions;
+    final List<ExamQuestion> parsedQuestions;
     try {
-      questions = parseQuestionsFromDocx(picked.bytes);
+      parsedQuestions = parseQuestionsFromDocx(picked.bytes);
     } on FormatException catch (error) {
       if (mounted) showErrorMessageSnackBar(context, error.message);
       return;
@@ -295,7 +382,7 @@ class _LecturerAssignmentDetailScreenState
       return;
     }
 
-    if (questions.isEmpty) {
+    if (parsedQuestions.isEmpty) {
       if (mounted) {
         showErrorMessageSnackBar(
           context,
@@ -303,6 +390,31 @@ class _LecturerAssignmentDetailScreenState
         );
       }
       return;
+    }
+
+    final mergedQuestions = append
+        ? renumberExamQuestions([..._examConfig.questions, ...parsedQuestions])
+        : renumberExamQuestions(parsedQuestions);
+
+    final prevFile = _examConfig.sourceFileName?.trim() ?? '';
+    final nextFileName = append && prevFile.isNotEmpty
+        ? (prevFile.contains(picked.name) ? prevFile : '$prevFile, ${picked.name}')
+        : picked.name;
+
+    final nextScPool = mergedQuestions.where((q) => !q.isTrueFalse).length;
+    final nextTfPool = mergedQuestions.where((q) => q.isTrueFalse).length;
+    final rawScText = _singleChoiceCountCtrl.text.trim();
+    final rawTfText = _trueFalseCountCtrl.text.trim();
+    int? nextPerExam;
+    int? nextTfCount;
+    int? clampedSc;
+    if (rawScText.isNotEmpty || rawTfText.isNotEmpty) {
+      clampedSc = (int.tryParse(rawScText) ?? 0).clamp(0, nextScPool);
+      final clampedTf = (int.tryParse(rawTfText) ?? 0).clamp(0, nextTfPool);
+      if (clampedSc + clampedTf > 0) {
+        nextPerExam = clampedSc + clampedTf;
+        nextTfCount = clampedTf;
+      }
     }
 
     setState(() => _isImportingDocx = true);
@@ -313,17 +425,27 @@ class _LecturerAssignmentDetailScreenState
         openAt: _openAtDraft,
         closeAt: _closeAtDraft,
         durationMinutes: durationMins ?? _examConfig.durationMinutes,
-        sourceFileName: picked.name,
-        questions: questions,
+        sourceFileName: nextFileName,
+        questions: mergedQuestions,
+        shuffleQuestions: _shuffleQuestionsDraft,
+        questionsPerExam: nextPerExam,
+        trueFalseCount: nextTfCount,
       );
       final updated = await _assignmentsService.update(
         _assignment.id,
         description: nextConfig.encodeDescription(),
-        questionsJson: questions.map((q) => q.toMap()).toList(),
+        questionsJson: mergedQuestions.map((q) => q.toMap()).toList(),
         dueDate: _closeAtDraft,
         clearDueDate: _closeAtDraft == null,
       );
       if (!mounted) return;
+      if (nextPerExam != null && clampedSc != null && nextTfCount != null) {
+        _singleChoiceCountCtrl.text = clampedSc.toString();
+        _trueFalseCountCtrl.text = nextTfCount.toString();
+      } else {
+        _singleChoiceCountCtrl.text = '';
+        _trueFalseCountCtrl.text = '';
+      }
       setState(() {
         _assignment = updated;
         _examConfig = nextConfig;
@@ -331,7 +453,9 @@ class _LecturerAssignmentDetailScreenState
       });
       showInfoSnackBar(
         context,
-        'Đã nhập ${questions.length} câu hỏi từ "${picked.name}".',
+        append
+            ? 'Đã thêm ${parsedQuestions.length} câu hỏi từ "${picked.name}" (Tổng: ${mergedQuestions.length} câu).'
+            : 'Đã nhập ${parsedQuestions.length} câu hỏi từ "${picked.name}".',
       );
     } catch (error) {
       if (mounted) {
@@ -386,8 +510,9 @@ class _LecturerAssignmentDetailScreenState
 
   Future<void> _openSubmissionDetail(SubmissionModel sub) async {
     final quizData = StudentQuizSubmissionData.resolveFromSubmission(sub);
+    final examQuestions = _examConfig.resolveQuestionsForSubmission(quizData);
     final eval = quizData?.evaluate(
-      _examConfig.questions,
+      examQuestions,
       maxScore: _assignment.maxScore,
     );
 
@@ -453,9 +578,13 @@ class _LecturerAssignmentDetailScreenState
           children: [
             LecturerExamSessionTab(
               examConfig: _examConfig,
+              maxScore: _assignment.maxScore,
               openAtDraft: _openAtDraft,
               closeAtDraft: _closeAtDraft,
               durationController: _durationCtrl,
+              singleChoiceCountController: _singleChoiceCountCtrl,
+              trueFalseCountController: _trueFalseCountCtrl,
+              shuffleQuestionsDraft: _shuffleQuestionsDraft,
               isSavingSchedule: _isSavingSchedule,
               isImportingDocx: _isImportingDocx,
               isDownloadingTemplate: _isDownloadingTemplate,
@@ -470,8 +599,13 @@ class _LecturerAssignmentDetailScreenState
               onSelectPresetDuration: (mins) {
                 _durationCtrl.text = mins.toString();
               },
+              onToggleShuffle: (value) {
+                setState(() => _shuffleQuestionsDraft = value);
+              },
+              onQuestionCountsChanged: (_) => setState(() {}),
               onSaveSchedule: _saveSchedule,
-              onImportDocx: _importQuestionsFromDocx,
+              onImportDocx: () => _importQuestionsFromDocx(append: false),
+              onAppendDocx: () => _importQuestionsFromDocx(append: true),
               onDownloadTemplate: _downloadSampleDocx,
             ),
             LecturerSubmissionsTab(

@@ -216,12 +216,13 @@ class _StudentClassWrongAssignmentsScreenState
         quizData != null &&
         config.hasQuestions;
 
+    final examQuestions = config.resolveQuestionsForSubmission(quizData);
     final wrongCount = canViewWrong
-        ? quizData.wrongQuestionsFrom(config.questions).length
+        ? quizData.wrongQuestionsFrom(examQuestions).length
         : 0;
-    final totalQuestions = config.questions.length;
+    final totalQuestions = examQuestions.length;
     final eval = canViewWrong
-        ? quizData.evaluate(config.questions, maxScore: assignment.maxScore)
+        ? quizData.evaluate(examQuestions, maxScore: assignment.maxScore)
         : null;
     final effectiveScore = sub == null
         ? null

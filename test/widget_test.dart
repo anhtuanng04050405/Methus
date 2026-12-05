@@ -1641,7 +1641,7 @@ void main() {
       );
       await tester.pump();
 
-      // Chọn ý A = Đúng (đúng), ý B = Đúng (sai) -> đúng 1/2 ý = 5.0/10 điểm
+      // Chọn ý A = Đúng (đúng), ý B = Đúng (sai) -> chưa đúng hết các ý của câu Đúng/Sai nên 0.0/10 điểm
       await tester.tap(find.byKey(const ValueKey('tf_1_A_true')));
       await tester.tap(find.byKey(const ValueKey('tf_1_B_true')));
       await tester.pump();
@@ -1659,7 +1659,7 @@ void main() {
       );
       expect(
         resolveSubmissionScore(subAfterQuiz!, tfConfig, maxScore: 10),
-        5.0,
+        0.0,
       );
 
       await tester.enterText(
@@ -1815,6 +1815,163 @@ void main() {
     expect(find.byType(AccountSettingsScreen), findsOneWidget);
     expect(find.byType(MethusFloatingNavBar), findsOneWidget);
   });
+
+  testWidgets(
+    'exam config supports auto-numbering, append file, shuffle, question count with auto TF split, and even all-or-nothing TF scoring',
+    (tester) async {
+      // 1) Kiểm tra tự động đánh số câu 1..N kể cả khi file ghi trùng "Câu 1." hoặc "Câu ..."
+      final docxBytes = File('lib/assets/cauhoi_mau.docx').readAsBytesSync();
+      final parsed = parseQuestionsFromDocx(docxBytes);
+      expect(parsed, isNotEmpty);
+      for (var i = 0; i < parsed.length; i++) {
+        expect(parsed[i].number, i + 1);
+      }
+
+      // 2) Kiểm tra tự phân bổ câu Đúng/Sai + đảo câu + chia điểm đều (Đúng/Sai đúng hết mới có điểm)
+      final bank = <ExamQuestion>[
+        for (var i = 1; i <= 6; i++)
+          ExamQuestion(
+            number: i,
+            question: 'Câu trắc nghiệm $i',
+            options: const [
+              ExamOption(label: 'A', text: 'Sai', isCorrect: false),
+              ExamOption(label: 'B', text: 'Đúng', isCorrect: true),
+            ],
+          ),
+        for (var i = 7; i <= 10; i++)
+          ExamQuestion(
+            number: i,
+            question: 'Câu đúng sai $i',
+            type: ExamQuestionType.trueFalse,
+            options: const [
+              ExamOption(label: 'A', text: 'Ý 1', isCorrect: true),
+              ExamOption(label: 'B', text: 'Ý 2', isCorrect: false),
+            ],
+          ),
+      ];
+      // Ngân hàng 10 câu (6 TN + 4 Đ/S) -> nhập 5 câu => tự chia 3 TN + 2 Đ/S
+      final config = AssignmentExamConfig(
+        questions: bank,
+        shuffleQuestions: true,
+        questionsPerExam: 5,
+      );
+      expect(config.effectiveDistribution, (
+        total: 5,
+        singleChoice: 3,
+        trueFalse: 2,
+      ));
+
+      final generated = config.generateAttemptQuestions();
+      expect(generated, hasLength(5));
+      expect(generated.where((q) => q.isTrueFalse).length, 2);
+      expect(generated.where((q) => !q.isTrueFalse).length, 3);
+
+      // Chấm điểm chia đều (5 câu, thang 10 => 2.0 điểm/câu):
+      // đúng 1 TN + đúng hết 1 Đ/S + đúng 1/2 ý ở câu Đ/S thứ 2 => 2/5 câu = 4.0 điểm
+      final scQ = generated.firstWhere((q) => !q.isTrueFalse);
+      final tfQs = generated.where((q) => q.isTrueFalse).toList();
+      final subData = StudentQuizSubmissionData(
+        answers: {'${scQ.number}': 'B'},
+        trueFalseAnswers: {
+          '${tfQs[0].number}': {'A': true, 'B': false}, // đúng hết => +2.0
+          '${tfQs[1].number}': {'A': true, 'B': true}, // sai 1 ý => 0.0
+        },
+        selectedQuestionNumbers: generated.map((q) => q.number).toList(),
+      );
+      final eval = subData.evaluate(generated, maxScore: 10);
+      expect(eval.correctCount, 2);
+      expect(eval.autoScore, 4.0);
+
+      // 3) Kiểm tra giao diện Giảng viên: thêm câu hỏi từ file, nhập số câu tự chia Đúng/Sai, bật đảo câu và lưu cấu hình
+      var pickCount = 0;
+      final assignment = AssignmentModel(
+        id: _assignmentId,
+        assignmentCode: 1,
+        classId: _classId,
+        title: 'Đề cấu hình tự động',
+        description: AssignmentExamConfig(questions: bank).encodeDescription(),
+        maxScore: 10,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LecturerAssignmentDetailScreen(
+            assignment: assignment,
+            onPickDocxFile: () async {
+              pickCount++;
+              return (name: 'them_$pickCount.docx', bytes: docxBytes);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Bấm "Thêm câu hỏi từ file Word" trong cùng 1 form Cấu hình đề thi
+      final appendBtn = find.byKey(const ValueKey('appendDocxButton'));
+      await tester.ensureVisible(appendBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(appendBtn);
+      await tester.pumpAndSettle();
+
+      final expectedTotalAfterAppend = bank.length + parsed.length;
+      expect(find.text('$expectedTotalAfterAppend câu hỏi'), findsOneWidget);
+
+      // Nhập Số câu hỏi trắc nghiệm = 4 và Số câu Đúng / Sai = 2
+      final scField = find.byKey(const ValueKey('singleChoiceCountField'));
+      await tester.ensureVisible(scField);
+      await tester.pumpAndSettle();
+      await tester.enterText(scField, '4');
+      await tester.pumpAndSettle();
+
+      final tfField = find.byKey(const ValueKey('trueFalseCountField'));
+      await tester.ensureVisible(tfField);
+      await tester.pumpAndSettle();
+      await tester.enterText(tfField, '2');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Cơ cấu 1 đề: 6 câu (4 Trắc nghiệm • 2 Đúng / Sai)'),
+        findsOneWidget,
+      );
+
+      // Bật Đảo câu hỏi và bấm Lưu cấu hình đề thi
+      final shuffleSwitch = find.byKey(const ValueKey('shuffleQuestionsSwitch'));
+      await tester.ensureVisible(shuffleSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(shuffleSwitch);
+      await tester.pumpAndSettle();
+
+      final saveCfgBtn = find.byKey(const ValueKey('saveExamConfigButton'));
+      await tester.ensureVisible(saveCfgBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(saveCfgBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Đã lưu thời gian mở kíp thi & thời gian làm bài.'),
+        findsOneWidget,
+      );
+      ScaffoldMessenger.of(
+        tester.element(find.byType(LecturerAssignmentDetailScreen)),
+      ).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+
+      // Mở mục "Danh sách câu hỏi" (>) để xem danh sách câu hỏi ngay bên dưới
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      final listToggle = find.byKey(const ValueKey('sectionQuestionListToggle'));
+      await tester.tap(listToggle);
+      await tester.pumpAndSettle();
+
+      expect(find.text('$expectedTotalAfterAppend câu'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('Câu 1.'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('Câu 1.'), findsWidgets);
+    },
+  );
 }
 
 class _FakeClassStudentsService extends ClassStudentsService {

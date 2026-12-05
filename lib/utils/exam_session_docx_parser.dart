@@ -7,8 +7,11 @@ import 'package:xml/xml.dart';
 
 export 'package:demo_app/utils/exam_models.dart';
 
+/// Dấu hiệu bắt đầu câu hỏi mới trong file Word:
+/// `Câu 1.`, `Câu 1:`, `Câu ...`, `Câu?.`, `Câu:`, `Câu.`, `Question 1.`, v.v.
+/// Số thứ tự thực tế sẽ luôn được ứng dụng tự sinh tuần tự (`1, 2, 3, ...`).
 final RegExp _questionHeaderRegex = RegExp(
-  r'^(?:Câu|Cau|Question)\s*(\d+)\s*[\.:\-\)]\s*(.*)$',
+  r'^(?:Câu|Cau|Question)(?:\s+(?:\d+|\?+|\.{2,})\s*[\.:\-\)]?|\s*[\.:\-\)]|\s*$)\s*(.*)$',
   caseSensitive: false,
 );
 
@@ -38,7 +41,12 @@ final RegExp _trailingFalseTagRegex = RegExp(
 
 /// Đọc danh sách câu hỏi trắc nghiệm và câu hỏi Đúng/Sai từ file Word `.docx`
 /// theo mẫu `lib/assets/cauhoi_mau.docx`.
-List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
+///
+/// Số câu hỏi luôn được ứng dụng tự sinh tuần tự bắt đầu từ [startNumber].
+List<ExamQuestion> parseQuestionsFromDocx(
+  Uint8List bytes, {
+  int startNumber = 1,
+}) {
   final Archive archive;
   try {
     archive = ZipDecoder().decodeBytes(bytes);
@@ -89,13 +97,13 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
   }
 
   final questions = <ExamQuestion>[];
-  int? currentNumber;
+  var inQuestion = false;
   final currentStemParts = <String>[];
   var currentOptions = <ExamOption>[];
   var hasExplicitTrueFalseTag = false;
 
   void flushQuestion() {
-    if (currentNumber == null && currentStemParts.isEmpty) return;
+    if (!inQuestion && currentStemParts.isEmpty) return;
     final stem = currentStemParts.join('\n').trim();
     if (stem.isNotEmpty && currentOptions.isNotEmpty) {
       final correctCount = currentOptions.where((o) => o.isCorrect).length;
@@ -105,7 +113,7 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
           _trueFalseStemHintRegex.hasMatch(stem);
       questions.add(
         ExamQuestion(
-          number: currentNumber ?? (questions.length + 1),
+          number: startNumber + questions.length,
           question: stem,
           options: List<ExamOption>.unmodifiable(currentOptions),
           type: isTrueFalse
@@ -114,7 +122,7 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
         ),
       );
     }
-    currentNumber = null;
+    inQuestion = false;
     currentStemParts.clear();
     currentOptions = <ExamOption>[];
     hasExplicitTrueFalseTag = false;
@@ -124,9 +132,8 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
     final qMatch = _questionHeaderRegex.firstMatch(line);
     if (qMatch != null) {
       flushQuestion();
-      currentNumber =
-          int.tryParse(qMatch.group(1) ?? '') ?? (questions.length + 1);
-      final firstStem = (qMatch.group(2) ?? '').trim();
+      inQuestion = true;
+      final firstStem = (qMatch.group(1) ?? '').trim();
       if (firstStem.isNotEmpty) {
         currentStemParts.add(firstStem);
       }
@@ -134,8 +141,7 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
     }
 
     final optMatch = _optionLineRegex.firstMatch(line);
-    if (optMatch != null &&
-        (currentNumber != null || currentStemParts.isNotEmpty)) {
+    if (optMatch != null && (inQuestion || currentStemParts.isNotEmpty)) {
       final hasStar =
           optMatch.group(1) == '*' ||
           optMatch.group(3) == '*' ||
@@ -167,8 +173,7 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
     }
 
     final bareTfMatch = _bareTrueFalseLineRegex.firstMatch(line);
-    if (bareTfMatch != null &&
-        (currentNumber != null || currentStemParts.isNotEmpty)) {
+    if (bareTfMatch != null && (inQuestion || currentStemParts.isNotEmpty)) {
       final hasStar = bareTfMatch.group(1) == '*' || bareTfMatch.group(3) == '*';
       final rawWord = (bareTfMatch.group(2) ?? '').trim();
       final nextLabel = String.fromCharCode(65 + currentOptions.length);
@@ -183,12 +188,24 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
       continue;
     }
 
-    if (currentOptions.isEmpty &&
-        (currentNumber != null || currentStemParts.isNotEmpty)) {
+    if (currentOptions.isEmpty && (inQuestion || currentStemParts.isNotEmpty)) {
       currentStemParts.add(line);
     }
   }
 
   flushQuestion();
   return questions;
+}
+
+/// Đánh lại số thứ tự câu hỏi tuần tự từ 1 đến N.
+List<ExamQuestion> renumberExamQuestions(List<ExamQuestion> questions) {
+  return [
+    for (var i = 0; i < questions.length; i++)
+      ExamQuestion(
+        number: i + 1,
+        question: questions[i].question,
+        options: questions[i].options,
+        type: questions[i].type,
+      ),
+  ];
 }

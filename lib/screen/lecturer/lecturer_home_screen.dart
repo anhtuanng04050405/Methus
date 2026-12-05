@@ -588,7 +588,7 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
   Widget _buildClassCard(ClassModel cls) {
     final studentCount = _studentCountByClass[cls.id] ?? 0;
     final courseName = cls.course?.name.trim() ?? '';
-    final titleText = '${cls.codeLabel} - $courseName';
+    final titleText = 'Mã lớp: ${cls.codeLabel} - Môn: $courseName';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Card(

@@ -260,11 +260,11 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
               _buildInfoLine('Kíp thi:', assignment.title),
               _buildInfoLine(
                 'Số câu hỏi:',
-                '${config.questions.length} câu',
+                '${config.effectiveQuestionCount} câu',
               ),
               _buildInfoLine(
                 'Thời gian làm bài:',
-                '${config.durationMinutes} phút',
+                '${config.effectiveDurationMinutes} phút',
               ),
               _buildInfoLine('Khung giờ:', windowText),
               _buildInfoLine('Điểm tối đa:', '${assignment.maxScore}'),

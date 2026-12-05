@@ -5,17 +5,20 @@ import 'package:demo_app/widgets/latex_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Tab "Kíp thi" của Giảng viên:
-/// - Chọn thời gian mở kíp thi (`Từ ... Đến ...`) + giao thời gian làm bài (phút).
-/// - Tải file mẫu `cauhoi_mau.docx` & nhập đề trắc nghiệm từ file Word.
-/// - Xem danh sách câu hỏi đã nhập.
-class LecturerExamSessionTab extends StatelessWidget {
+/// Tab "Kíp thi" của Giảng viên, gồm 2 mục lớn có thể mở rộng / thu gọn (`>`):
+/// 1. **Cấu hình đề thi** (`>`): 1 form duy nhất gồm Cấu hình thời gian, Tải câu hỏi, Đảo câu hỏi & Số câu Trắc nghiệm / Đúng Sai.
+/// 2. **Danh sách câu hỏi** (`>`).
+class LecturerExamSessionTab extends StatefulWidget {
   const LecturerExamSessionTab({
     super.key,
     required this.examConfig,
+    required this.maxScore,
     required this.openAtDraft,
     required this.closeAtDraft,
     required this.durationController,
+    required this.singleChoiceCountController,
+    required this.trueFalseCountController,
+    required this.shuffleQuestionsDraft,
     required this.isSavingSchedule,
     required this.isImportingDocx,
     required this.isDownloadingTemplate,
@@ -24,15 +27,22 @@ class LecturerExamSessionTab extends StatelessWidget {
     required this.onPickCloseAt,
     required this.onClearCloseAt,
     required this.onSelectPresetDuration,
+    required this.onToggleShuffle,
+    required this.onQuestionCountsChanged,
     required this.onSaveSchedule,
     required this.onImportDocx,
+    required this.onAppendDocx,
     required this.onDownloadTemplate,
   });
 
   final AssignmentExamConfig examConfig;
+  final double maxScore;
   final DateTime? openAtDraft;
   final DateTime? closeAtDraft;
   final TextEditingController durationController;
+  final TextEditingController singleChoiceCountController;
+  final TextEditingController trueFalseCountController;
+  final bool shuffleQuestionsDraft;
   final bool isSavingSchedule;
   final bool isImportingDocx;
   final bool isDownloadingTemplate;
@@ -41,29 +51,40 @@ class LecturerExamSessionTab extends StatelessWidget {
   final VoidCallback onPickCloseAt;
   final VoidCallback? onClearCloseAt;
   final ValueChanged<int> onSelectPresetDuration;
+  final ValueChanged<bool> onToggleShuffle;
+  final ValueChanged<String> onQuestionCountsChanged;
   final VoidCallback onSaveSchedule;
   final VoidCallback onImportDocx;
+  final VoidCallback onAppendDocx;
   final VoidCallback onDownloadTemplate;
 
+  @override
+  State<LecturerExamSessionTab> createState() => _LecturerExamSessionTabState();
+}
+
+class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
   static const _presetMinutes = [15, 30, 45, 60, 90];
+
+  bool _isConfigSectionExpanded = true;
+  bool _isQuestionListExpanded = false;
 
   ({String label, Color bg, Color fg}) _scheduleStatusBadge() {
     final now = DateTime.now();
-    if (openAtDraft == null || closeAtDraft == null) {
+    if (widget.openAtDraft == null || widget.closeAtDraft == null) {
       return (
         label: 'Chưa mở lịch',
         bg: const Color(0xFFF3F4F6),
         fg: MethusSubpageAppBar.textMuted,
       );
     }
-    if (now.isBefore(openAtDraft!)) {
+    if (now.isBefore(widget.openAtDraft!)) {
       return (
         label: 'Sắp mở',
         bg: const Color(0xFFFEF3C7),
         fg: const Color(0xFFB45309),
       );
     }
-    if (now.isAfter(closeAtDraft!)) {
+    if (now.isAfter(widget.closeAtDraft!)) {
       return (
         label: 'Đã đóng',
         bg: const Color(0xFFFEE2E2),
@@ -80,301 +101,351 @@ class LecturerExamSessionTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final badge = _scheduleStatusBadge();
-    final questions = examConfig.questions;
-    final parsedDraftDuration = int.tryParse(durationController.text.trim());
+    final questions = widget.examConfig.questions;
+    final tfPool = questions.where((q) => q.isTrueFalse).length;
+    final scPool = questions.length - tfPool;
+    final parsedDraftDuration = int.tryParse(
+      widget.durationController.text.trim(),
+    );
     final hasUnsavedSchedule =
-        openAtDraft != examConfig.openAt ||
-        closeAtDraft != examConfig.closeAt ||
-        parsedDraftDuration != examConfig.durationMinutes;
+        widget.openAtDraft != widget.examConfig.openAt ||
+        widget.closeAtDraft != widget.examConfig.closeAt ||
+        parsedDraftDuration != widget.examConfig.durationMinutes;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
       children: [
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: MethusSubpageAppBar.cardBorder),
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.schedule_rounded,
-                    color: MethusSubpageAppBar.forestGreen,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'Thời gian mở kíp thi',
-                      style: TextStyle(
-                        color: MethusSubpageAppBar.textPrimary,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badge.bg,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      badge.label,
-                      style: TextStyle(
-                        color: badge.fg,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              _DateTimeFieldTile(
-                prefixLabel: 'Từ',
-                valueText: openAtDraft == null
-                    ? 'Chọn ngày & giờ mở kíp thi'
-                    : formatDateTimeVi(openAtDraft),
-                hasValue: openAtDraft != null,
-                onTap: onPickOpenAt,
-                onClear: onClearOpenAt,
-              ),
-              const SizedBox(height: 10),
-              _DateTimeFieldTile(
-                prefixLabel: 'Đến',
-                valueText: closeAtDraft == null
-                    ? 'Chọn ngày & giờ đóng kíp thi'
-                    : formatDateTimeVi(closeAtDraft),
-                hasValue: closeAtDraft != null,
-                onTap: onPickCloseAt,
-                onClear: onClearCloseAt,
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Thời gian làm bài (phút)',
-                style: TextStyle(
-                  color: MethusSubpageAppBar.textPrimary,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: durationController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  hintText: 'Nhập số phút làm bài (VD: 45)',
-                  prefixIcon: const Icon(Icons.timer_outlined, size: 19),
-                  suffixText: 'phút',
-                  isDense: true,
-                  filled: true,
-                  fillColor: const Color(0xFFF9FAFB),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(
-                      color: MethusSubpageAppBar.cardBorder,
-                    ),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(
-                      color: MethusSubpageAppBar.cardBorder,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final mins in _presetMinutes)
-                    ChoiceChip(
-                      label: Text('$mins phút'),
-                      selected: parsedDraftDuration == mins,
-                      onSelected: (_) => onSelectPresetDuration(mins),
-                      selectedColor: const Color(0xFFDBEDDB),
-                      labelStyle: TextStyle(
-                        fontSize: 12,
-                        fontWeight: parsedDraftDuration == mins
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: MethusSubpageAppBar.forestGreen,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 44,
-                child: FilledButton.icon(
-                  onPressed: isSavingSchedule ? null : onSaveSchedule,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: MethusSubpageAppBar.forestGreen,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: isSavingSchedule
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.save_outlined, size: 18),
-                  label: Text(
-                    hasUnsavedSchedule
-                        ? 'Lưu thời gian kíp thi *'
-                        : 'Lưu thời gian kíp thi',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            ],
+        // ==================== MỤC 1: CẤU HÌNH ĐỀ THI ====================
+        _CollapsibleSectionHeading(
+          key: const ValueKey('sectionExamConfigToggle'),
+          icon: Icons.tune_rounded,
+          title: 'Cấu hình đề thi',
+          isExpanded: _isConfigSectionExpanded,
+          onTap: () => setState(
+            () => _isConfigSectionExpanded = !_isConfigSectionExpanded,
           ),
         ),
-        const SizedBox(height: 16),
-
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: MethusSubpageAppBar.cardBorder),
-          ),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Đề trắc nghiệm của kíp thi',
-                      style: TextStyle(
-                        color: MethusSubpageAppBar.textPrimary,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
+        if (_isConfigSectionExpanded) ...[
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: MethusSubpageAppBar.cardBorder),
+            ),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. Cấu hình thời gian
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.schedule_rounded,
+                      color: MethusSubpageAppBar.forestGreen,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Cấu hình thời gian',
+                        style: TextStyle(
+                          color: MethusSubpageAppBar.textPrimary,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  if (questions.isNotEmpty)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEDF6ED),
+                        color: badge.bg,
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        '${questions.length} câu hỏi',
-                        style: const TextStyle(
-                          color: MethusSubpageAppBar.forestGreen,
+                        badge.label,
+                        style: TextStyle(
+                          color: badge.fg,
                           fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _DateTimeFieldTile(
+                  prefixLabel: 'Từ',
+                  valueText: widget.openAtDraft == null
+                      ? 'Chọn ngày & giờ mở kíp thi'
+                      : formatDateTimeVi(widget.openAtDraft),
+                  hasValue: widget.openAtDraft != null,
+                  onTap: widget.onPickOpenAt,
+                  onClear: widget.onClearOpenAt,
+                ),
+                const SizedBox(height: 10),
+                _DateTimeFieldTile(
+                  prefixLabel: 'Đến',
+                  valueText: widget.closeAtDraft == null
+                      ? 'Chọn ngày & giờ đóng kíp thi'
+                      : formatDateTimeVi(widget.closeAtDraft),
+                  hasValue: widget.closeAtDraft != null,
+                  onTap: widget.onPickCloseAt,
+                  onClear: widget.onClearCloseAt,
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Thời gian làm bài (phút)',
+                  style: TextStyle(
+                    color: MethusSubpageAppBar.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: widget.durationController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    hintText: 'Nhập số phút làm bài (VD: 45)',
+                    prefixIcon: const Icon(Icons.timer_outlined, size: 19),
+                    suffixText: 'phút',
+                    isDense: true,
+                    filled: true,
+                    fillColor: const Color(0xFFF9FAFB),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: MethusSubpageAppBar.cardBorder,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: MethusSubpageAppBar.cardBorder,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final mins in _presetMinutes)
+                      ChoiceChip(
+                        label: Text('$mins phút'),
+                        selected: parsedDraftDuration == mins,
+                        onSelected: (_) => widget.onSelectPresetDuration(mins),
+                        selectedColor: const Color(0xFFDBEDDB),
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: parsedDraftDuration == mins
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: MethusSubpageAppBar.forestGreen,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Divider(
+                    height: 1,
+                    color: MethusSubpageAppBar.cardBorder,
+                  ),
+                ),
+
+                // 2. Tải câu hỏi
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.upload_file_rounded,
+                      color: MethusSubpageAppBar.forestGreen,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Tải câu hỏi',
+                        style: TextStyle(
+                          color: MethusSubpageAppBar.textPrimary,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Material(
-                        color: const Color(0xFFEDF6ED),
+                    if (questions.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEDF6ED),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${questions.length} câu hỏi',
+                          style: const TextStyle(
+                            color: MethusSubpageAppBar.forestGreen,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Material(
+                          color: const Color(0xFFEDF6ED),
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: widget.isImportingDocx
+                                ? null
+                                : widget.onImportDocx,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: const Color(0xFFB7D8BA),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: MethusSubpageAppBar.forestGreen,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: widget.isImportingDocx
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.upload_file_rounded,
+                                            color: Colors.white,
+                                            size: 20,
+                                          ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Nhập đề trắc nghiệm từ file Word',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color:
+                                                MethusSubpageAppBar.forestGreen,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.25,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          widget.isImportingDocx
+                                              ? 'Đang đọc câu hỏi...'
+                                              : (widget.examConfig
+                                                            .sourceFileName !=
+                                                        null
+                                                    ? 'Đã tải: ${widget.examConfig.sourceFileName}'
+                                                    : 'Chọn file Word (.docx)'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color:
+                                                MethusSubpageAppBar.textMuted,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Material(
+                        color: const Color(0xFFF7F9F7),
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),
-                          onTap: isImportingDocx ? null : onImportDocx,
+                          onTap: widget.isDownloadingTemplate
+                              ? null
+                              : widget.onDownloadTemplate,
                           child: Container(
+                            constraints: const BoxConstraints(minWidth: 96),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
-                              vertical: 12,
+                              vertical: 10,
                             ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: const Color(0xFFB7D8BA),
+                                color: MethusSubpageAppBar.cardBorder,
                               ),
                             ),
-                            child: Row(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
+                                if (widget.isDownloadingTemplate)
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: MethusSubpageAppBar.forestGreen,
+                                    ),
+                                  )
+                                else
+                                  const Icon(
+                                    Icons.download_rounded,
                                     color: MethusSubpageAppBar.forestGreen,
-                                    borderRadius: BorderRadius.circular(10),
+                                    size: 20,
                                   ),
-                                  alignment: Alignment.center,
-                                  child: isImportingDocx
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.upload_file_rounded,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Nhập đề trắc nghiệm từ file Word',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color:
-                                              MethusSubpageAppBar.forestGreen,
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w700,
-                                          height: 1.25,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        isImportingDocx
-                                            ? 'Đang đọc câu hỏi...'
-                                            : (examConfig.sourceFileName != null
-                                                  ? 'Đã tải: ${examConfig.sourceFileName}'
-                                                  : 'Chọn file Word (.docx)'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: MethusSubpageAppBar.textMuted,
-                                          fontSize: 11.5,
-                                        ),
-                                      ),
-                                    ],
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Tải file mẫu',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: MethusSubpageAppBar.forestGreen,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],
@@ -382,104 +453,334 @@ class LecturerExamSessionTab extends StatelessWidget {
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Material(
-                      color: const Color(0xFFF7F9F7),
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: isDownloadingTemplate
-                            ? null
-                            : onDownloadTemplate,
-                        child: Container(
-                          constraints: const BoxConstraints(minWidth: 96),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: MethusSubpageAppBar.cardBorder,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isDownloadingTemplate)
-                                const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: MethusSubpageAppBar.forestGreen,
-                                  ),
-                                )
-                              else
-                                const Icon(
-                                  Icons.download_rounded,
-                                  color: MethusSubpageAppBar.forestGreen,
-                                  size: 20,
-                                ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Tải file mẫu',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: MethusSubpageAppBar.forestGreen,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('appendDocxButton'),
+                    onPressed: widget.isImportingDocx
+                        ? null
+                        : widget.onAppendDocx,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: MethusSubpageAppBar.forestGreen,
+                      side: const BorderSide(
+                        color: MethusSubpageAppBar.cardBorder,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                  ],
+                    icon: const Icon(Icons.playlist_add_rounded, size: 20),
+                    label: const Text(
+                      'Thêm câu hỏi từ file Word',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Divider(
+                    height: 1,
+                    color: MethusSubpageAppBar.cardBorder,
+                  ),
+                ),
+
+                // 3. Phân bổ câu hỏi & Đảo câu hỏi + Nút lưu chung
+                _buildExamDistributionCardBody(
+                  questions,
+                  scPool,
+                  tfPool,
+                  hasUnsavedSchedule: hasUnsavedSchedule,
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+
+        // ==================== MỤC 2: DANH SÁCH CÂU HỎI ====================
+        _CollapsibleSectionHeading(
+          key: const ValueKey('sectionQuestionListToggle'),
+          icon: Icons.format_list_numbered_rounded,
+          title: 'Danh sách câu hỏi',
+          badgeText: '${questions.length}',
+          isExpanded: _isQuestionListExpanded,
+          onTap: () => setState(
+            () => _isQuestionListExpanded = !_isQuestionListExpanded,
+          ),
+        ),
+        if (_isQuestionListExpanded) ...[
+          const SizedBox(height: 10),
+          if (questions.isEmpty)
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: MethusSubpageAppBar.cardBorder),
+              ),
+              padding: const EdgeInsets.all(20),
+              child: const Text(
+                'Chưa có câu hỏi nào được tải lên.\n'
+                'Mở mục "Tải câu hỏi" ở trên để nhập đề hoặc thêm câu hỏi từ file Word (.docx).',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: MethusSubpageAppBar.textMuted,
+                  height: 1.45,
                 ),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        Text(
-          'Danh sách câu hỏi (${questions.length})',
-          style: const TextStyle(
-            color: MethusSubpageAppBar.textPrimary,
-            fontSize: 14.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
-        if (questions.isEmpty)
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: MethusSubpageAppBar.cardBorder),
-            ),
-            padding: const EdgeInsets.all(20),
-            child: const Text(
-              'Chưa có câu hỏi nào được tải lên.\n'
-              'Nhấn "Tải file mẫu" (cauhoi_mau.docx), soạn câu hỏi theo mẫu (đánh dấu * vào phương án đúng; với câu Đúng/Sai thì đánh dấu * ở các ý Đúng) rồi nhấn "Nhập đề trắc nghiệm từ file Word".',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: MethusSubpageAppBar.textMuted,
-                height: 1.45,
-              ),
-            ),
-          )
-        else
-          ...questions.map(_buildQuestionPreviewCard),
+            )
+          else
+            for (var i = 0; i < questions.length; i++)
+              _buildQuestionPreviewCard(questions[i], i + 1),
+        ],
       ],
     );
   }
 
-  Widget _buildQuestionPreviewCard(ExamQuestion q) {
+  Widget _buildExamDistributionCardBody(
+    List<ExamQuestion> questions,
+    int scPool,
+    int tfPool, {
+    required bool hasUnsavedSchedule,
+  }) {
+    final totalPool = questions.length;
+    final rawScText = widget.singleChoiceCountController.text.trim();
+    final rawTfText = widget.trueFalseCountController.text.trim();
+    final bothEmpty = rawScText.isEmpty && rawTfText.isEmpty;
+
+    final draftSc = bothEmpty
+        ? scPool
+        : (int.tryParse(rawScText) ?? 0).clamp(0, scPool);
+    final draftTf = bothEmpty
+        ? tfPool
+        : (int.tryParse(rawTfText) ?? 0).clamp(0, tfPool);
+    final draftTotal = draftSc + draftTf;
+
+    final savedDist = widget.examConfig.effectiveDistribution;
+    final hasSavedExplicit =
+        widget.examConfig.questionsPerExam != null ||
+        widget.examConfig.trueFalseCount != null;
+    final hasUnsavedAny =
+        hasUnsavedSchedule ||
+        widget.shuffleQuestionsDraft != widget.examConfig.shuffleQuestions ||
+        (!bothEmpty &&
+            (draftSc != savedDist.singleChoice ||
+                draftTf != savedDist.trueFalse)) ||
+        (bothEmpty && hasSavedExplicit);
+
+    final scorePerQuestion = draftTotal > 0
+        ? (widget.maxScore / draftTotal).toStringAsFixed(2)
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Row(
+          children: [
+            Icon(
+              Icons.settings_applications_outlined,
+              color: MethusSubpageAppBar.forestGreen,
+              size: 20,
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Phân bổ & đảo câu hỏi',
+                style: TextStyle(
+                  color: MethusSubpageAppBar.textPrimary,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Material(
+          color: const Color(0xFFF9FAFB),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: MethusSubpageAppBar.cardBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SwitchListTile.adaptive(
+            key: const ValueKey('shuffleQuestionsSwitch'),
+            value: widget.shuffleQuestionsDraft,
+            onChanged: widget.onToggleShuffle,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            dense: true,
+            activeTrackColor: MethusSubpageAppBar.forestGreen,
+            title: const Text(
+              'Đảo câu hỏi cho mỗi thí sinh',
+              style: TextStyle(
+                color: MethusSubpageAppBar.textPrimary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: const Text(
+              'Tự động trộn thứ tự câu hỏi và chọn ngẫu nhiên từ ngân hàng câu hỏi.',
+              style: TextStyle(
+                color: MethusSubpageAppBar.textMuted,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Số câu hỏi trắc nghiệm',
+          style: TextStyle(
+            color: MethusSubpageAppBar.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          key: const ValueKey('singleChoiceCountField'),
+          controller: widget.singleChoiceCountController,
+          onChanged: widget.onQuestionCountsChanged,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            hintText: totalPool > 0
+                ? 'Để trống = dùng toàn bộ ($scPool câu)'
+                : 'Nhập số câu hỏi trắc nghiệm',
+            helperText: totalPool > 0 ? 'Ngân hàng hiện có: $scPool câu' : null,
+            prefixIcon: const Icon(Icons.radio_button_checked_rounded, size: 19),
+            suffixText: 'câu',
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFFF9FAFB),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: MethusSubpageAppBar.cardBorder,
+              ),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: MethusSubpageAppBar.cardBorder,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Số câu Đúng / Sai',
+          style: TextStyle(
+            color: MethusSubpageAppBar.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          key: const ValueKey('trueFalseCountField'),
+          controller: widget.trueFalseCountController,
+          onChanged: widget.onQuestionCountsChanged,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            hintText: totalPool > 0
+                ? 'Để trống = dùng toàn bộ ($tfPool câu)'
+                : 'Nhập số câu Đúng / Sai',
+            helperText: totalPool > 0 ? 'Ngân hàng hiện có: $tfPool câu' : null,
+            prefixIcon: const Icon(Icons.rule_rounded, size: 19),
+            suffixText: 'câu',
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFFF9FAFB),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: MethusSubpageAppBar.cardBorder,
+              ),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: MethusSubpageAppBar.cardBorder,
+              ),
+            ),
+          ),
+        ),
+        if (totalPool > 0) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEDF6ED),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFB7D8BA)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Cơ cấu 1 đề: $draftTotal câu ($draftSc Trắc nghiệm • $draftTf Đúng / Sai)',
+                  style: const TextStyle(
+                    color: MethusSubpageAppBar.forestGreen,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (scorePerQuestion != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    'Điểm chia đều: $scorePerQuestion điểm/câu (Đúng / Sai chỉ được điểm khi đúng hết).',
+                    style: const TextStyle(
+                      color: MethusSubpageAppBar.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 44,
+          child: FilledButton.icon(
+            key: const ValueKey('saveExamConfigButton'),
+            onPressed: widget.isSavingSchedule ? null : widget.onSaveSchedule,
+            style: FilledButton.styleFrom(
+              backgroundColor: MethusSubpageAppBar.forestGreen,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: widget.isSavingSchedule
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.save_outlined, size: 18),
+            label: Text(
+              hasUnsavedAny
+                  ? 'Lưu cấu hình đề thi *'
+                  : 'Lưu cấu hình đề thi',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuestionPreviewCard(ExamQuestion q, int displayNumber) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -498,7 +799,7 @@ class LecturerExamSessionTab extends StatelessWidget {
                 child: LatexText(
                   q.question,
                   prefixSpan: TextSpan(
-                    text: 'Câu ${q.number}. ',
+                    text: 'Câu $displayNumber. ',
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: MethusSubpageAppBar.forestGreen,
@@ -625,7 +926,7 @@ class LecturerExamSessionTab extends StatelessWidget {
                     )
                   else if (opt.isCorrect)
                     const Icon(
-                      Icons.check_circle_rounded,
+                      Icons.check_circle,
                       color: Color(0xFF16A34A),
                       size: 18,
                     ),
@@ -633,6 +934,79 @@ class LecturerExamSessionTab extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Tiêu đề mục lớn có mũi tên `>` ngay bên cạnh để mở rộng / thu gọn.
+class _CollapsibleSectionHeading extends StatelessWidget {
+  const _CollapsibleSectionHeading({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.isExpanded,
+    required this.onTap,
+    this.badgeText,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool isExpanded;
+  final VoidCallback onTap;
+  final String? badgeText;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+        child: Row(
+          children: [
+            Icon(icon, size: 19, color: MethusSubpageAppBar.forestGreen),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  color: MethusSubpageAppBar.forestGreen,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            AnimatedRotation(
+              turns: isExpanded ? 0.25 : 0.0,
+              duration: const Duration(milliseconds: 180),
+              child: const Icon(
+                Icons.chevron_right_rounded,
+                size: 22,
+                color: MethusSubpageAppBar.forestGreen,
+              ),
+            ),
+            if (badgeText != null) ...[
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEDF6ED),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$badgeText câu',
+                  style: const TextStyle(
+                    color: MethusSubpageAppBar.forestGreen,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -662,7 +1036,7 @@ class _DateTimeFieldTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: MethusSubpageAppBar.cardBorder),
@@ -670,7 +1044,7 @@ class _DateTimeFieldTile extends StatelessWidget {
           child: Row(
             children: [
               SizedBox(
-                width: 38,
+                width: 44,
                 child: Text(
                   '$prefixLabel:',
                   style: const TextStyle(
@@ -689,6 +1063,8 @@ class _DateTimeFieldTile extends StatelessWidget {
               Expanded(
                 child: Text(
                   valueText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: hasValue
                         ? MethusSubpageAppBar.textPrimary
@@ -699,16 +1075,15 @@ class _DateTimeFieldTile extends StatelessWidget {
                 ),
               ),
               if (onClear != null)
-                InkWell(
-                  onTap: onClear,
-                  borderRadius: BorderRadius.circular(12),
-                  child: const Padding(
-                    padding: EdgeInsets.all(2),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: MethusSubpageAppBar.textMuted,
-                    ),
+                IconButton(
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close, size: 17),
+                  tooltip: 'Xoá',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
                   ),
                 )
               else
