@@ -4,23 +4,21 @@ import 'package:demo_app/screen/account_settings_screen.dart';
 import 'package:demo_app/screen/methus_floating_nav_bar.dart';
 import 'package:demo_app/screen/methus_user_app_bar.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
-import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
 import 'package:demo_app/screen/student/student_wrong_questions_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/class_students_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
-import 'package:demo_app/utils/learning_hub_store.dart';
+import 'package:demo_app/utils/exam_models.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Không gian Sinh viên (`/sv/*`) theo sơ đồ F01 & F02:
-/// - Lần đầu: Khảo sát nhanh (Chọn Giải tích / Đại số — có thể bỏ qua).
-/// - Tab 0 (`/sv`): Dashboard Sinh viên (MSSV tự tăng, hôm nay học gì, tiến độ, chuỗi, bài lớp).
-/// - Tab 1 (`/sv/kho` · `/sv/luyen-thi`): Kho đề & Luyện thi (Thường / Tập trung -> luồng F02).
-/// - Tab 2 (`/sv/lop`): Lớp học đã được giảng viên thêm vào (`class_students`).
-/// - Tab 3 (`/sv/cau-sai`): Câu sai theo lớp học & bài làm.
+/// Không gian Sinh viên (`/sv/*`):
+/// - Tab 0 (`/sv`): Tổng quan Sinh viên (MSSV, tiến độ bài làm đã hoàn thành, lớp đang tham gia).
+/// - Tab 1 (`/sv/lop`): Lớp học đã được giảng viên thêm vào (`class_students`).
+/// - Tab 2 (`/sv/cau-sai`): Câu sai theo lớp học & bài làm.
+/// - Tab 3: Cài đặt tài khoản.
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({
     super.key,
@@ -53,14 +51,15 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   late final ClassStudentsService _classStudentsService;
   late final ProfilesService _profilesService;
+  late final AssignmentsService _assignmentsService;
+  late final SubmissionsService _submissionsService;
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0.0);
 
   int _navIndex = 0;
-  String _selectedSubjectFilter = 'Tất cả';
-  bool _focusMode = false;
-  final Set<String> _surveyDraft = {'Giải tích 1'};
 
   List<ClassStudentModel> _enrollments = [];
+  List<AssignmentModel> _assignments = [];
+  Map<String, SubmissionModel> _submissionsByAssignment = {};
   bool _isLoading = true;
 
   @override
@@ -69,6 +68,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     _classStudentsService =
         widget.classStudentsService ?? ClassStudentsService();
     _profilesService = widget.profilesService ?? ProfilesService();
+    _assignmentsService = widget.assignmentsService ?? AssignmentsService();
+    _submissionsService = widget.submissionsService ?? SubmissionsService();
     unawaited(_loadClasses());
   }
 
@@ -96,9 +97,33 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       final list = await _classStudentsService.getClassesForStudent(
         widget.profile.id,
       );
+      final classIds = list
+          .where((e) => e.classInfo != null)
+          .map((e) => e.classInfo!.id)
+          .toSet()
+          .toList();
+
+      List<AssignmentModel> assignments = [];
+      Map<String, SubmissionModel> subsByAssignment = {};
+      if (classIds.isNotEmpty) {
+        try {
+          final progressResults = await Future.wait([
+            _assignmentsService.getByClasses(classIds),
+            _submissionsService.getByStudent(widget.profile.id),
+          ]);
+          assignments = progressResults[0] as List<AssignmentModel>;
+          final submissions = progressResults[1] as List<SubmissionModel>;
+          subsByAssignment = {
+            for (final sub in submissions) sub.assignmentId: sub,
+          };
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       setState(() {
         _enrollments = list;
+        _assignments = assignments;
+        _submissionsByAssignment = subsByAssignment;
         _isLoading = false;
       });
     } catch (error) {
@@ -106,6 +131,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       setState(() => _isLoading = false);
       showErrorMessageSnackBar(context, error);
     }
+  }
+
+  bool _isAssignmentCompleted(AssignmentModel assignment) {
+    final sub = _submissionsByAssignment[assignment.id];
+    if (sub == null) return false;
+    final quizData = StudentQuizSubmissionData.tryParse(sub.content);
+    if (quizData != null) {
+      return quizData.vivaCompleted;
+    }
+    return true;
   }
 
   Future<void> _editName() async {
@@ -131,23 +166,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     if (mounted) showInfoSnackBar(context, 'Đã sao chép MSSV: $code');
   }
 
-  void _openPracticeF02({String topic = 'Giới hạn'}) {
-    unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => StudentPracticeFlowScreen(
-            studentProfile: widget.profile,
-            initialTopic: topic,
-            initialFocusMode: _focusMode,
-            onOpenWrongQuestions: () {
-              if (mounted) setState(() => _navIndex = 3);
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
   void _openSettings() {
     unawaited(
       Navigator.of(context).push<bool>(
@@ -165,8 +183,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final store = LearningHubStore.instance;
-
     return Scaffold(
       extendBody: true,
       backgroundColor: const Color(0xFFF7F8F7),
@@ -182,8 +198,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       bottomNavigationBar: MethusFloatingNavBar(
         selectedIndex: _navIndex,
         onDestinationSelected: (idx) {
-          // Mục "Cài đặt" (index 4) mở màn hình Cài đặt tài khoản thay vì đổi tab.
-          if (idx == 4) {
+          // Mục "Cài đặt" (index 3) mở màn hình Cài đặt tài khoản thay vì đổi tab.
+          if (idx == 3) {
             _openSettings();
             return;
           }
@@ -195,11 +211,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             icon: Icons.dashboard_outlined,
             selectedIcon: Icons.dashboard,
             label: 'Tổng quan',
-          ),
-          MethusNavItem(
-            icon: Icons.quiz_outlined,
-            selectedIcon: Icons.quiz,
-            label: 'Kho đề',
           ),
           MethusNavItem(
             icon: Icons.class_outlined,
@@ -220,32 +231,37 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: _handleScrollNotification,
-        child: ListenableBuilder(
-          listenable: store,
-          builder: (context, _) {
-            return switch (_navIndex) {
-              0 => _buildDashboardTab(context, store),
-              1 => _buildExamBankTab(context, store),
-              2 => _buildClassesTab(context),
-              _ => StudentWrongQuestionsView(
-                studentProfile: widget.profile,
-                enrollments: _enrollments,
-                isLoadingClasses: _isLoading,
-                onRefreshClasses: _loadClasses,
-                assignmentsService: widget.assignmentsService,
-                submissionsService: widget.submissionsService,
-              ),
-            };
-          },
-        ),
+        child: switch (_navIndex) {
+          0 => _buildDashboardTab(context),
+          1 => _buildClassesTab(context),
+          _ => StudentWrongQuestionsView(
+            studentProfile: widget.profile,
+            enrollments: _enrollments,
+            isLoadingClasses: _isLoading,
+            onRefreshClasses: _loadClasses,
+            assignmentsService: widget.assignmentsService,
+            submissionsService: widget.submissionsService,
+          ),
+        },
       ),
     );
   }
 
-  Widget _buildDashboardTab(BuildContext context, LearningHubStore store) {
+  Widget _buildDashboardTab(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final studentCode = widget.profile.studentCodeText;
+    final validEnrollments = _enrollments
+        .where((e) => e.classInfo != null)
+        .toList();
+    final totalAssignments = _assignments.length;
+    final completedAssignments = _assignments
+        .where(_isAssignmentCompleted)
+        .length;
+    final overallProgress = totalAssignments == 0
+        ? 0.0
+        : completedAssignments / totalAssignments;
+    final overallPercent = (overallProgress * 100).round();
 
     return RefreshIndicator(
       onRefresh: _loadClasses,
@@ -263,75 +279,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onErrorContainer,
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          // Khảo sát nhanh lần đầu (có thể bỏ qua) theo sơ đồ F01
-          if (!store.surveyCompleted) ...[
-            Card(
-              color: const Color(0xFFF0FDF4),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: _studentGreen, width: 1),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.explore_outlined, color: _studentGreen),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Khảo sát nhanh (Lần đầu)',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: _studentGreen,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: store.skipSurvey,
-                          child: const Text('Bỏ qua'),
-                        ),
-                      ],
-                    ),
-                    const Text('Chọn môn bạn muốn ưu tiên ôn tập:'),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: ['Giải tích 1', 'Giải tích 2', 'Đại số tuyến tính']
-                          .map((subj) {
-                            final selected = _surveyDraft.contains(subj);
-                            return FilterChip(
-                              label: Text(subj),
-                              selected: selected,
-                              onSelected: (v) {
-                                setState(() {
-                                  if (v) {
-                                    _surveyDraft.add(subj);
-                                  } else {
-                                    _surveyDraft.remove(subj);
-                                  }
-                                });
-                              },
-                            );
-                          })
-                          .toList(),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _studentGreen,
-                      ),
-                      onPressed: () => store.completeSurvey(_surveyDraft),
-                      child: const Text('Lưu mục tiêu học tập'),
-                    ),
-                  ],
                 ),
               ),
             ),
@@ -419,7 +366,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'MSSV tự động (đưa cho giảng viên để vào lớp)',
+                                'Mã số sinh viên:',
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: colorScheme.onSecondaryContainer,
                                 ),
@@ -450,7 +397,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          // Hôm nay học gì · Chuỗi · Tiến độ
+          // Tiến độ hoàn thành & Số lớp đang tham gia
           Row(
             children: [
               Expanded(
@@ -461,17 +408,19 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Icon(
-                          Icons.local_fire_department_outlined,
-                          color: Color(0xFFEA580C),
+                          Icons.task_alt_rounded,
+                          color: _studentGreen,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '${store.studyStreakDays} ngày',
+                          '$overallPercent%',
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const Text('Chuỗi học liên tiếp'),
+                        Text(
+                          '$completedAssignments/$totalAssignments bài hoàn thành',
+                        ),
                       ],
                     ),
                   ),
@@ -488,7 +437,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                         const Icon(Icons.class_outlined, color: _studentGreen),
                         const SizedBox(height: 6),
                         Text(
-                          '${_enrollments.length} lớp',
+                          '${validEnrollments.length} lớp',
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
@@ -512,50 +461,99 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Hôm nay học gì • Tiến độ nắm vững',
+                          'Tiến độ học tập',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ),
-                      FilledButton.tonalIcon(
-                        onPressed: () => _openPracticeF02(),
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Luyện F02'),
+                      Text(
+                        '$overallPercent% ($completedAssignments/$totalAssignments bài)',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: _studentGreen,
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  ...store.masteryBySubject.entries.map((entry) {
-                    final pct = (entry.value * 100).round();
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(entry.key),
-                              Text(
-                                '$pct%',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          LinearProgressIndicator(
-                            value: entry.value,
-                            minHeight: 7,
-                            borderRadius: BorderRadius.circular(6),
-                            color: _studentGreen,
-                          ),
-                        ],
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: overallProgress,
+                    minHeight: 8,
+                    borderRadius: BorderRadius.circular(6),
+                    color: _studentGreen,
+                  ),
+                  if (validEnrollments.isEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Bạn chưa tham gia lớp học nào.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
                       ),
-                    );
-                  }),
+                    ),
+                  ] else if (totalAssignments == 0) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Chưa có bài tập nào được giao trong các lớp của bạn.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 14),
+                    ...validEnrollments.map((enrollment) {
+                      final cls = enrollment.classInfo!;
+                      final clsAssignments = _assignments
+                          .where((a) => a.classId == cls.id)
+                          .toList();
+                      final clsTotal = clsAssignments.length;
+                      final clsCompleted = clsAssignments
+                          .where(_isAssignmentCompleted)
+                          .length;
+                      final clsProgress = clsTotal == 0
+                          ? 0.0
+                          : clsCompleted / clsTotal;
+                      final clsPct = (clsProgress * 100).round();
+                      final courseName = cls.course?.name.trim() ?? '';
+                      final label = courseName.isNotEmpty
+                          ? '$courseName • ${cls.name}'
+                          : cls.name;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '$clsPct% ($clsCompleted/$clsTotal)',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(
+                              value: clsProgress,
+                              minHeight: 6,
+                              borderRadius: BorderRadius.circular(6),
+                              color: _studentGreen,
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
                 ],
               ),
             ),
@@ -565,14 +563,14 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             children: [
               Expanded(
                 child: Text(
-                  'Lớp học của tôi (${_enrollments.length})',
+                  'Lớp học của tôi (${validEnrollments.length})',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
               TextButton(
-                onPressed: () => setState(() => _navIndex = 2),
+                onPressed: () => setState(() => _navIndex = 1),
                 child: const Text('Xem tất cả'),
               ),
             ],
@@ -581,100 +579,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           ..._buildEnrollmentCards(context),
         ],
       ),
-    );
-  }
-
-  Widget _buildExamBankTab(BuildContext context, LearningHubStore store) {
-    final theme = Theme.of(context);
-    final approvedExams = store.examBank.where((e) {
-      if (!e.isApprovedByLecturer) return false;
-      if (_selectedSubjectFilter == 'Tất cả') return true;
-      return e.subject == _selectedSubjectFilter;
-    }).toList();
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          'Kho đề & Luyện thi (/sv/kho · /sv/luyen-thi)',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 10),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(
-              value: false,
-              label: Text('Chế độ Thường'),
-              icon: Icon(Icons.menu_book_outlined),
-            ),
-            ButtonSegment(
-              value: true,
-              label: Text('Chế độ Tập trung'),
-              icon: Icon(Icons.timer_outlined),
-            ),
-          ],
-          selected: {_focusMode},
-          onSelectionChanged: (v) => setState(() => _focusMode = v.first),
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              'Tất cả',
-              'Giải tích 1',
-              'Giải tích 2',
-              'Đại số tuyến tính',
-            ].map((subject) {
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(subject),
-                  selected: _selectedSubjectFilter == subject,
-                  onSelected: (_) =>
-                      setState(() => _selectedSubjectFilter = subject),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 14),
-        if (approvedExams.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('Chưa có đề nào được giảng viên duyệt mở ở mục này.'),
-            ),
-          )
-        else
-          ...approvedExams.map(
-            (exam) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: _studentGreen.withValues(alpha: 0.14),
-                    foregroundColor: _studentGreen,
-                    child: const Icon(Icons.functions_rounded),
-                  ),
-                  title: Text(
-                    exam.title,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${exam.subject} • ${exam.topic} • ${exam.durationMinutes} phút • ${exam.questionCount} câu',
-                  ),
-                  trailing: FilledButton.tonal(
-                    onPressed: () => _openPracticeF02(topic: exam.topic),
-                    child: const Text('Luyện'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
     );
   }
 
@@ -782,14 +686,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
               unawaited(
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => StudentClassDetailScreen(
-                      classModel: cls,
-                      studentProfile: widget.profile,
-                    ),
-                  ),
-                ),
+                Navigator.of(context)
+                    .push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => StudentClassDetailScreen(
+                          classModel: cls,
+                          studentProfile: widget.profile,
+                        ),
+                      ),
+                    )
+                    .then((_) {
+                      if (mounted) unawaited(_loadClasses());
+                    }),
               );
             },
           ),

@@ -12,6 +12,7 @@ import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
+import 'package:demo_app/screen/student/student_home_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
 import 'package:demo_app/screen/student/student_wrong_questions_screen.dart';
 import 'package:demo_app/screen/student/wrong_questions/student_assignment_wrong_questions_screen.dart';
@@ -400,10 +401,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sinh viên'), findsOneWidget);
-    expect(find.text('Khảo sát nhanh (Lần đầu)'), findsOneWidget);
-
-    await tester.tap(find.text('Bỏ qua'));
-    await tester.pumpAndSettle();
+    expect(find.text('Khảo sát nhanh (Lần đầu)'), findsNothing);
+    expect(find.text('Tiến độ học tập'), findsOneWidget);
 
     expect(find.text('100001'), findsOneWidget);
     await tester.scrollUntilVisible(
@@ -1234,6 +1233,134 @@ void main() {
       expect(find.text('Đáp án đúng'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'student home removes exam bank and quick survey, shows completion percentage progress',
+    (tester) async {
+      const student = UserProfile(
+        id: _studentId,
+        email: 'tester@gmail.com',
+        fullName: 'Nguyen Van A',
+        role: 'student',
+        studentCode: 100001,
+      );
+      final classModel = ClassModel(
+        id: _classId,
+        classCode: 1,
+        courseId: _courseId,
+        lecturerId: _lecturerId,
+        name: 'IT1',
+        semester: '20261',
+        room: 'D3-301',
+        status: 'active',
+        course: const CourseModel(
+          id: _courseId,
+          courseCode: 1,
+          name: 'Giải tích 1',
+          credits: 4,
+        ),
+      );
+      final enrollment = ClassStudentModel(
+        id: 'enr-1',
+        classId: _classId,
+        studentId: _studentId,
+        status: 'active',
+        classInfo: classModel,
+      );
+
+      final fakeAssignments = _FakeAssignmentsService([
+        const AssignmentModel(
+          id: 'a-1',
+          assignmentCode: 1,
+          classId: _classId,
+          title: 'Bài 1',
+          maxScore: 10,
+        ),
+        const AssignmentModel(
+          id: 'a-2',
+          assignmentCode: 2,
+          classId: _classId,
+          title: 'Bài 2',
+          maxScore: 10,
+        ),
+        const AssignmentModel(
+          id: 'a-3',
+          assignmentCode: 3,
+          classId: _classId,
+          title: 'Bài 3',
+          maxScore: 10,
+        ),
+      ]);
+      final fakeSubmissions = _FakeSubmissionsService();
+      // Bài 1 đã hoàn thành cả vấn đáp -> tính hoàn thành (1/3 = 33%)
+      await fakeSubmissions.create(
+        assignmentId: 'a-1',
+        studentId: _studentId,
+        content: const StudentQuizSubmissionData(
+          answers: {'1': 'A'},
+          vivaCompleted: true,
+        ).encodeContent(),
+      );
+      // Bài 2 chưa xong vấn đáp -> chưa tính hoàn thành
+      await fakeSubmissions.create(
+        assignmentId: 'a-2',
+        studentId: _studentId,
+        content: const StudentQuizSubmissionData(
+          answers: {'1': 'B'},
+          vivaCompleted: false,
+        ).encodeContent(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StudentHomeScreen(
+            profile: student,
+            onSignOut: () async {},
+            onProfileUpdated: () async {},
+            classStudentsService: _FakeClassStudentsService([enrollment]),
+            assignmentsService: fakeAssignments,
+            submissionsService: fakeSubmissions,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Đã xóa Kho đề, Khảo sát nhanh, Luyện F02
+      expect(find.text('Kho đề'), findsNothing);
+      expect(find.text('Khảo sát nhanh (Lần đầu)'), findsNothing);
+      expect(find.text('Luyện F02'), findsNothing);
+
+      // Thanh điều hướng còn 4 mục
+      expect(find.text('Tổng quan'), findsOneWidget);
+      expect(find.text('Lớp học'), findsOneWidget);
+      expect(find.text('Câu sai'), findsOneWidget);
+      expect(find.text('Cài đặt'), findsOneWidget);
+
+      // Tiến độ học tập hiển thị đúng % bài làm đã hoàn thành (1/3 = 33%)
+      expect(find.text('Tiến độ học tập'), findsOneWidget);
+      expect(find.text('33%'), findsOneWidget);
+      expect(find.text('1/3 bài hoàn thành'), findsOneWidget);
+      expect(find.text('33% (1/3 bài)'), findsOneWidget);
+      expect(find.text('33% (1/3)'), findsOneWidget);
+
+      // Chuyển sang tab Câu sai
+      await tester.tap(find.text('Câu sai'));
+      await tester.pumpAndSettle();
+      expect(find.text('Câu sai theo lớp học'), findsOneWidget);
+    },
+  );
+}
+
+class _FakeClassStudentsService extends ClassStudentsService {
+  _FakeClassStudentsService(this._items);
+
+  final List<ClassStudentModel> _items;
+
+  @override
+  Future<List<ClassStudentModel>> getClassesForStudent(
+    String studentId, {
+    String? status = 'active',
+  }) async => _items;
 }
 
 class _FakeAssignmentsService extends AssignmentsService {
