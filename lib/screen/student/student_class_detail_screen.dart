@@ -154,7 +154,7 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
   ) async {
     final existing = _submissionsByAssignment[assignment.id];
     if (existing != null) {
-      final quiz = StudentQuizSubmissionData.tryParse(existing.content);
+      final quiz = StudentQuizSubmissionData.resolveFromSubmission(existing);
       if (quiz?.vivaCompleted == true) {
         _openResultScreen(assignment, config, existing);
       } else {
@@ -270,7 +270,7 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     final sub = _submissionsByAssignment[assignment.id];
     final quizData = sub == null
         ? null
-        : StudentQuizSubmissionData.tryParse(sub.content);
+        : StudentQuizSubmissionData.resolveFromSubmission(sub);
     final vivaCompleted = quizData?.vivaCompleted == true;
 
     final now = DateTime.now();

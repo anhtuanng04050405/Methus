@@ -208,7 +208,7 @@ class _StudentClassWrongAssignmentsScreenState
     final sub = _submissionsByAssignment[assignment.id];
     final quizData = sub == null
         ? null
-        : StudentQuizSubmissionData.tryParse(sub.content);
+        : StudentQuizSubmissionData.resolveFromSubmission(sub);
     final vivaCompleted = quizData?.vivaCompleted == true;
     final canViewWrong =
         sub != null &&

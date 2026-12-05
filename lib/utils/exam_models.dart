@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 
+export 'package:demo_app/utils/viva_models.dart';
+
 /// Trạng thái khung thời gian mở kíp thi.
 enum ExamWindowStatus {
   /// Giảng viên chưa cấu hình đủ thời gian mở (`Từ`) và đóng (`Đến`).
@@ -18,7 +20,16 @@ enum ExamWindowStatus {
   closed,
 }
 
-/// Một phương án lựa chọn (A, B, C, D...) trong câu hỏi trắc nghiệm.
+/// Loại câu hỏi trong đề thi.
+enum ExamQuestionType {
+  /// Trắc nghiệm chọn 1 đáp án đúng (A, B, C, D...).
+  singleChoice,
+
+  /// Câu hỏi Đúng / Sai gồm một hoặc nhiều ý (A, B, C, D, E...; ý có `*` là Đúng, không có `*` là Sai).
+  trueFalse,
+}
+
+/// Một phương án lựa chọn (A, B, C, D...) trong câu hỏi trắc nghiệm hoặc một ý Đúng/Sai.
 class ExamOption {
   const ExamOption({
     required this.label,
@@ -45,17 +56,21 @@ class ExamOption {
   }
 }
 
-/// Một câu hỏi trắc nghiệm đọc từ file `.docx` theo mẫu `cauhoi_mau.docx`.
+/// Một câu hỏi đọc từ file `.docx` theo mẫu `cauhoi_mau.docx`.
 class ExamQuestion {
   const ExamQuestion({
     required this.number,
     required this.question,
     required this.options,
+    this.type = ExamQuestionType.singleChoice,
   });
 
   final int number;
   final String question;
   final List<ExamOption> options;
+  final ExamQuestionType type;
+
+  bool get isTrueFalse => type == ExamQuestionType.trueFalse;
 
   String? get correctLabel {
     for (final opt in options) {
@@ -67,20 +82,29 @@ class ExamQuestion {
   Map<String, dynamic> toMap() => {
     'number': number,
     'question': question,
+    if (isTrueFalse) 'type': ExamQuestionType.trueFalse.name,
     'options': options.map((o) => o.toMap()).toList(),
   };
 
   factory ExamQuestion.fromMap(Map<String, dynamic> map) {
     final rawOptions = map['options'];
+    final options = rawOptions is List
+        ? rawOptions
+              .whereType<Map>()
+              .map((e) => ExamOption.fromMap(Map<String, dynamic>.from(e)))
+              .toList()
+        : const <ExamOption>[];
+    final rawType = map['type']?.toString().trim();
+    final inferredType = rawType == ExamQuestionType.trueFalse.name ||
+            rawType == 'true_false' ||
+            options.where((o) => o.isCorrect).length > 1
+        ? ExamQuestionType.trueFalse
+        : ExamQuestionType.singleChoice;
     return ExamQuestion(
       number: (map['number'] as num?)?.toInt() ?? 1,
       question: map['question']?.toString() ?? '',
-      options: rawOptions is List
-          ? rawOptions
-                .whereType<Map>()
-                .map((e) => ExamOption.fromMap(Map<String, dynamic>.from(e)))
-                .toList()
-          : const [],
+      options: options,
+      type: inferredType,
     );
   }
 }
@@ -224,21 +248,25 @@ class AssignmentExamConfig {
               ? assignment.dueDate?.toLocal()
               : DateTime.tryParse(map['closeAt'].toString())?.toLocal();
           final durationMinutes = (map['durationMinutes'] as num?)?.toInt();
+          final parsedQuestions = rawQuestions is List
+              ? rawQuestions
+                    .whereType<Map>()
+                    .map(
+                      (e) =>
+                          ExamQuestion.fromMap(Map<String, dynamic>.from(e)),
+                    )
+                    .toList()
+              : const <ExamQuestion>[];
+          final fallbackQuestions = parsedQuestions.isNotEmpty
+              ? parsedQuestions
+              : assignment.questionsJson.map(ExamQuestion.fromMap).toList();
           return AssignmentExamConfig(
             note: map['note']?.toString() ?? '',
             openAt: openAt,
             closeAt: closeAt,
             durationMinutes: durationMinutes,
             sourceFileName: map['fileName']?.toString(),
-            questions: rawQuestions is List
-                ? rawQuestions
-                      .whereType<Map>()
-                      .map(
-                        (e) =>
-                            ExamQuestion.fromMap(Map<String, dynamic>.from(e)),
-                      )
-                      .toList()
-                : const [],
+            questions: fallbackQuestions,
           );
         }
       } catch (_) {}
@@ -247,56 +275,16 @@ class AssignmentExamConfig {
     return AssignmentExamConfig(
       note: raw,
       closeAt: assignment.dueDate?.toLocal(),
+      questions: assignment.questionsJson.map(ExamQuestion.fromMap).toList(),
     );
   }
 }
 
-/// Một câu hỏi và phần trả lời trong phiên vấn đáp AI của học sinh.
-class VivaQuestionRecord {
-  const VivaQuestionRecord({
-    required this.number,
-    required this.question,
-    this.studentAnswer,
-    this.expectedAnswer,
-    this.isCorrect,
-    this.aiFeedback,
-  });
-
-  final int number;
-  final String question;
-  final String? studentAnswer;
-  final String? expectedAnswer;
-  final bool? isCorrect;
-  final String? aiFeedback;
-
-  Map<String, dynamic> toMap() => {
-    'number': number,
-    'question': question,
-    if (studentAnswer != null && studentAnswer!.trim().isNotEmpty)
-      'studentAnswer': studentAnswer!.trim(),
-    if (expectedAnswer != null && expectedAnswer!.trim().isNotEmpty)
-      'expectedAnswer': expectedAnswer!.trim(),
-    if (isCorrect != null) 'isCorrect': isCorrect,
-    if (aiFeedback != null && aiFeedback!.trim().isNotEmpty)
-      'aiFeedback': aiFeedback!.trim(),
-  };
-
-  factory VivaQuestionRecord.fromMap(Map<String, dynamic> map) {
-    return VivaQuestionRecord(
-      number: (map['number'] as num?)?.toInt() ?? 1,
-      question: map['question']?.toString() ?? '',
-      studentAnswer: map['studentAnswer']?.toString(),
-      expectedAnswer: map['expectedAnswer']?.toString(),
-      isCorrect: map['isCorrect'] is bool ? map['isCorrect'] as bool : null,
-      aiFeedback: map['aiFeedback']?.toString(),
-    );
-  }
-}
-
-/// Dữ liệu bài làm trắc nghiệm của học sinh lưu trong `submissions.content`.
+/// Dữ liệu bài làm (trắc nghiệm, đúng/sai và vấn đáp) của học sinh lưu trong `submissions`.
 class StudentQuizSubmissionData {
   const StudentQuizSubmissionData({
     required this.answers,
+    this.trueFalseAnswers = const {},
     this.note = '',
     this.autoSubmitted = false,
     this.submitReason,
@@ -304,6 +292,7 @@ class StudentQuizSubmissionData {
     this.submittedAt,
     this.autoScore,
     this.vivaCompleted = false,
+    this.vivaCompletedAt,
     this.vivaScore,
     this.vivaAiSummary,
     this.vivaRecords = const [],
@@ -316,8 +305,12 @@ class StudentQuizSubmissionData {
   static const String reasonTimeout = 'timeout';
   static const String reasonLeftScreen = 'left_screen';
 
-  /// Map từ số thứ tự câu hỏi (`'1'`, `'2'`...) sang nhãn đáp án đã chọn (`'A'`, `'B'`...).
+  /// Map từ số thứ tự câu hỏi (`'1'`, `'2'`...) sang nhãn đáp án đã chọn (`'A'`, `'B'`...) cho câu trắc nghiệm 1 lựa chọn.
   final Map<String, String> answers;
+
+  /// Map từ số thứ tự câu hỏi Đúng/Sai (`'3'`...) sang `{ 'A': true, 'B': false, ... }`.
+  final Map<String, Map<String, bool>> trueFalseAnswers;
+
   final String note;
   final bool autoSubmitted;
   final String? submitReason;
@@ -325,6 +318,7 @@ class StudentQuizSubmissionData {
   final DateTime? submittedAt;
   final double? autoScore;
   final bool vivaCompleted;
+  final DateTime? vivaCompletedAt;
   final double? vivaScore;
   final String? vivaAiSummary;
   final List<VivaQuestionRecord> vivaRecords;
@@ -333,12 +327,29 @@ class StudentQuizSubmissionData {
 
   String? selectedFor(int questionNumber) => answers['$questionNumber'];
 
+  Map<String, bool>? trueFalseFor(int questionNumber) =>
+      trueFalseAnswers['$questionNumber'];
+
+  bool? selectedTrueFalseFor(int questionNumber, String optionLabel) =>
+      trueFalseAnswers['$questionNumber']?[optionLabel.trim().toUpperCase()];
+
+  /// Kiểm tra học sinh đã trả lời câu hỏi [q] chưa (dù chỉ 1 ý đối với câu Đúng/Sai).
+  bool isQuestionAnswered(ExamQuestion q) {
+    if (q.isTrueFalse) {
+      final map = trueFalseFor(q.number);
+      return map != null && map.isNotEmpty;
+    }
+    final picked = selectedFor(q.number)?.trim();
+    return picked != null && picked.isNotEmpty;
+  }
+
   /// Danh sách câu hỏi vấn đáp bị đánh giá sai.
   List<VivaQuestionRecord> get wrongVivaRecords =>
       vivaRecords.where((r) => r.isCorrect == false).toList();
 
   StudentQuizSubmissionData copyWith({
     Map<String, String>? answers,
+    Map<String, Map<String, bool>>? trueFalseAnswers,
     String? note,
     bool? autoSubmitted,
     String? submitReason,
@@ -346,12 +357,14 @@ class StudentQuizSubmissionData {
     DateTime? submittedAt,
     double? autoScore,
     bool? vivaCompleted,
+    DateTime? vivaCompletedAt,
     double? vivaScore,
     String? vivaAiSummary,
     List<VivaQuestionRecord>? vivaRecords,
   }) {
     return StudentQuizSubmissionData(
       answers: answers ?? this.answers,
+      trueFalseAnswers: trueFalseAnswers ?? this.trueFalseAnswers,
       note: note ?? this.note,
       autoSubmitted: autoSubmitted ?? this.autoSubmitted,
       submitReason: submitReason ?? this.submitReason,
@@ -359,32 +372,36 @@ class StudentQuizSubmissionData {
       submittedAt: submittedAt ?? this.submittedAt,
       autoScore: autoScore ?? this.autoScore,
       vivaCompleted: vivaCompleted ?? this.vivaCompleted,
+      vivaCompletedAt: vivaCompletedAt ?? this.vivaCompletedAt,
       vivaScore: vivaScore ?? this.vivaScore,
       vivaAiSummary: vivaAiSummary ?? this.vivaAiSummary,
       vivaRecords: vivaRecords ?? this.vivaRecords,
     );
   }
 
-  String encodeContent() {
-    return jsonEncode({
-      _envelopeKey: 1,
-      'answers': answers,
-      if (note.trim().isNotEmpty) 'note': note.trim(),
-      if (autoSubmitted) 'autoSubmitted': true,
-      if (submitReason != null && submitReason!.trim().isNotEmpty)
-        'submitReason': submitReason,
-      if (startedAt != null) 'startedAt': startedAt!.toUtc().toIso8601String(),
-      if (submittedAt != null)
-        'submittedAt': submittedAt!.toUtc().toIso8601String(),
-      if (autoScore != null) 'autoScore': autoScore,
-      if (vivaCompleted) 'vivaCompleted': true,
-      if (vivaScore != null) 'vivaScore': vivaScore,
-      if (vivaAiSummary != null && vivaAiSummary!.trim().isNotEmpty)
-        'vivaAiSummary': vivaAiSummary!.trim(),
-      if (vivaRecords.isNotEmpty)
-        'vivaRecords': vivaRecords.map((r) => r.toMap()).toList(),
-    });
-  }
+  Map<String, dynamic> toPayloadMap() => {
+    _envelopeKey: 1,
+    'answers': answers,
+    if (trueFalseAnswers.isNotEmpty) 'trueFalseAnswers': trueFalseAnswers,
+    if (note.trim().isNotEmpty) 'note': note.trim(),
+    if (autoSubmitted) 'autoSubmitted': true,
+    if (submitReason != null && submitReason!.trim().isNotEmpty)
+      'submitReason': submitReason,
+    if (startedAt != null) 'startedAt': startedAt!.toUtc().toIso8601String(),
+    if (submittedAt != null)
+      'submittedAt': submittedAt!.toUtc().toIso8601String(),
+    if (autoScore != null) 'autoScore': autoScore,
+    if (vivaCompleted) 'vivaCompleted': true,
+    if (vivaCompletedAt != null)
+      'vivaCompletedAt': vivaCompletedAt!.toUtc().toIso8601String(),
+    if (vivaScore != null) 'vivaScore': vivaScore,
+    if (vivaAiSummary != null && vivaAiSummary!.trim().isNotEmpty)
+      'vivaAiSummary': vivaAiSummary!.trim(),
+    if (vivaRecords.isNotEmpty)
+      'vivaRecords': vivaRecords.map((r) => r.toMap()).toList(),
+  };
+
+  String encodeContent() => jsonEncode(toPayloadMap());
 
   static StudentQuizSubmissionData? tryParse(String? rawContent) {
     final raw = rawContent?.trim() ?? '';
@@ -403,6 +420,24 @@ class StudentQuizSubmissionData {
           }
         }
       }
+      final rawTrueFalse = decoded['trueFalseAnswers'];
+      final trueFalseAnswers = <String, Map<String, bool>>{};
+      if (rawTrueFalse is Map) {
+        for (final qEntry in rawTrueFalse.entries) {
+          final qKey = qEntry.key.toString().trim();
+          if (qKey.isEmpty || qEntry.value is! Map) continue;
+          final inner = <String, bool>{};
+          for (final optEntry in (qEntry.value as Map).entries) {
+            final optKey = optEntry.key.toString().trim().toUpperCase();
+            if (optKey.isNotEmpty && optEntry.value is bool) {
+              inner[optKey] = optEntry.value as bool;
+            }
+          }
+          if (inner.isNotEmpty) {
+            trueFalseAnswers[qKey] = inner;
+          }
+        }
+      }
       final rawVivaRecords = decoded['vivaRecords'];
       final vivaRecords = rawVivaRecords is List
           ? rawVivaRecords
@@ -416,6 +451,7 @@ class StudentQuizSubmissionData {
           : const <VivaQuestionRecord>[];
       return StudentQuizSubmissionData(
         answers: answers,
+        trueFalseAnswers: trueFalseAnswers,
         note: decoded['note']?.toString() ?? '',
         autoSubmitted: decoded['autoSubmitted'] == true,
         submitReason: decoded['submitReason']?.toString(),
@@ -427,6 +463,11 @@ class StudentQuizSubmissionData {
             : DateTime.tryParse(decoded['submittedAt'].toString())?.toLocal(),
         autoScore: (decoded['autoScore'] as num?)?.toDouble(),
         vivaCompleted: decoded['vivaCompleted'] == true,
+        vivaCompletedAt: decoded['vivaCompletedAt'] == null
+            ? null
+            : DateTime.tryParse(
+                decoded['vivaCompletedAt'].toString(),
+              )?.toLocal(),
         vivaScore: (decoded['vivaScore'] as num?)?.toDouble(),
         vivaAiSummary: decoded['vivaAiSummary']?.toString(),
         vivaRecords: vivaRecords,
@@ -436,14 +477,46 @@ class StudentQuizSubmissionData {
     }
   }
 
+  /// Kết hợp dữ liệu từ các cột SQL mới trên [SubmissionModel] và `content` JSON.
+  static StudentQuizSubmissionData? resolveFromSubmission(
+    SubmissionModel sub,
+  ) {
+    final parsed = tryParse(sub.content);
+    final hasSqlViva = sub.vivaCompleted ||
+        sub.vivaScore != null ||
+        (sub.vivaAiFeedback != null && sub.vivaAiFeedback!.trim().isNotEmpty) ||
+        sub.vivaAnswers.isNotEmpty;
+    if (parsed == null && !hasSqlViva) return null;
+
+    final base = parsed ?? const StudentQuizSubmissionData(answers: {});
+    final effectiveRecords = sub.vivaAnswers.isNotEmpty
+        ? sub.vivaAnswers
+        : base.vivaRecords;
+    final effectiveSummary =
+        (sub.vivaAiFeedback != null && sub.vivaAiFeedback!.trim().isNotEmpty)
+        ? sub.vivaAiFeedback
+        : base.vivaAiSummary;
+    return base.copyWith(
+      autoScore: sub.autoScore ?? base.autoScore,
+      submitReason: sub.submitReason ?? base.submitReason,
+      vivaCompleted: sub.vivaCompleted || base.vivaCompleted,
+      vivaCompletedAt: sub.vivaCompletedAt ?? base.vivaCompletedAt,
+      vivaScore: sub.vivaScore ?? base.vivaScore,
+      vivaAiSummary: effectiveSummary,
+      vivaRecords: effectiveRecords,
+    );
+  }
+
   /// Chấm điểm tự động dựa trên đáp án chuẩn của đề thi và thang điểm [maxScore].
+  /// - Câu trắc nghiệm 1 lựa chọn: đúng hết = 1.0 điểm câu.
+  /// - Câu Đúng/Sai nhiều ý: tính tỉ lệ số ý trả lời đúng trên tổng số ý của câu.
   QuizEvaluationResult evaluate(
     List<ExamQuestion> questions, {
     required double maxScore,
   }) {
     if (questions.isEmpty) {
       return (
-        answeredCount: answers.length,
+        answeredCount: answers.length + trueFalseAnswers.length,
         correctCount: 0,
         totalQuestions: 0,
         autoScore: autoScore ?? 0,
@@ -451,17 +524,39 @@ class StudentQuizSubmissionData {
     }
     var answered = 0;
     var correct = 0;
+    var totalCredit = 0.0;
     for (final q in questions) {
-      final picked = selectedFor(q.number)?.toUpperCase();
-      if (picked != null && picked.isNotEmpty) {
-        answered++;
-        final right = q.correctLabel?.toUpperCase();
-        if (right != null && picked == right) {
-          correct++;
+      if (q.isTrueFalse) {
+        final tfMap = trueFalseFor(q.number);
+        if (tfMap != null && tfMap.isNotEmpty) {
+          answered++;
+        }
+        if (q.options.isNotEmpty) {
+          var matched = 0;
+          for (final opt in q.options) {
+            final pick = selectedTrueFalseFor(q.number, opt.label);
+            if (pick != null && pick == opt.isCorrect) {
+              matched++;
+            }
+          }
+          totalCredit += matched / q.options.length;
+          if (matched == q.options.length) {
+            correct++;
+          }
+        }
+      } else {
+        final picked = selectedFor(q.number)?.toUpperCase();
+        if (picked != null && picked.isNotEmpty) {
+          answered++;
+          final right = q.correctLabel?.toUpperCase();
+          if (right != null && picked == right) {
+            correct++;
+            totalCredit += 1.0;
+          }
         }
       }
     }
-    final rawScore = (correct / questions.length) * maxScore;
+    final rawScore = (totalCredit / questions.length) * maxScore;
     final roundedScore = double.parse(rawScore.toStringAsFixed(2));
     return (
       answeredCount: answered,
@@ -471,9 +566,19 @@ class StudentQuizSubmissionData {
     );
   }
 
-  /// Trả về danh sách các câu hỏi học sinh làm sai hoặc chưa chọn đáp án.
+  /// Trả về danh sách các câu hỏi học sinh làm sai hoặc chưa hoàn thành đủ ý.
   List<ExamQuestion> wrongQuestionsFrom(List<ExamQuestion> questions) {
     return questions.where((q) {
+      if (q.isTrueFalse) {
+        if (q.options.isEmpty) return false;
+        for (final opt in q.options) {
+          final pick = selectedTrueFalseFor(q.number, opt.label);
+          if (pick == null || pick != opt.isCorrect) {
+            return true;
+          }
+        }
+        return false;
+      }
       final right = q.correctLabel?.trim().toUpperCase();
       if (right == null || right.isEmpty) return false;
       final picked = selectedFor(q.number)?.trim().toUpperCase();
@@ -507,7 +612,7 @@ double? resolveSubmissionScore(
   required double maxScore,
 }) {
   if (sub.score != null) return sub.score;
-  final quiz = StudentQuizSubmissionData.tryParse(sub.content);
+  final quiz = StudentQuizSubmissionData.resolveFromSubmission(sub);
   if (quiz == null) return null;
   if (examConfig.questions.isNotEmpty) {
     return quiz.evaluate(examConfig.questions, maxScore: maxScore).autoScore;

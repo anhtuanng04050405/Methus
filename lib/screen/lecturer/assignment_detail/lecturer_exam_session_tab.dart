@@ -464,7 +464,7 @@ class LecturerExamSessionTab extends StatelessWidget {
             padding: const EdgeInsets.all(20),
             child: const Text(
               'Chưa có câu hỏi nào được tải lên.\n'
-              'Nhấn "Tải file mẫu" (cauhoi_mau.docx), soạn câu hỏi theo mẫu (đánh dấu * vào sau phương án đúng, VD: C.* Phương án 3) rồi nhấn "Nhập đề trắc nghiệm từ file Word".',
+              'Nhấn "Tải file mẫu" (cauhoi_mau.docx), soạn câu hỏi theo mẫu (đánh dấu * vào phương án đúng; với câu Đúng/Sai thì đánh dấu * ở các ý Đúng) rồi nhấn "Nhập đề trắc nghiệm từ file Word".',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: MethusSubpageAppBar.textMuted,
@@ -490,26 +490,53 @@ class LecturerExamSessionTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: 'Câu ${q.number}. ',
-                  style: const TextStyle(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: 'Câu ${q.number}. ',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: MethusSubpageAppBar.forestGreen,
+                        ),
+                      ),
+                      TextSpan(
+                        text: q.question,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: MethusSubpageAppBar.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  style: const TextStyle(fontSize: 14.5, height: 1.35),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: q.isTrueFalse
+                      ? const Color(0xFFEDF6ED)
+                      : const Color(0xFFF3F4F6),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  q.isTrueFalse ? 'Đúng / Sai' : 'Trắc nghiệm',
+                  style: TextStyle(
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: MethusSubpageAppBar.forestGreen,
+                    color: q.isTrueFalse
+                        ? MethusSubpageAppBar.forestGreen
+                        : MethusSubpageAppBar.textMuted,
                   ),
                 ),
-                TextSpan(
-                  text: q.question,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: MethusSubpageAppBar.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-            style: const TextStyle(fontSize: 14.5, height: 1.35),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           for (final opt in q.options)
@@ -519,12 +546,16 @@ class LecturerExamSessionTab extends StatelessWidget {
               decoration: BoxDecoration(
                 color: opt.isCorrect
                     ? const Color(0xFFEDF6ED)
-                    : const Color(0xFFF9FAFB),
+                    : (q.isTrueFalse
+                          ? const Color(0xFFFEF2F2)
+                          : const Color(0xFFF9FAFB)),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: opt.isCorrect
                       ? const Color(0xFF86EFAC)
-                      : const Color(0xFFE5E7EB),
+                      : (q.isTrueFalse
+                            ? const Color(0xFFFCA5A5)
+                            : const Color(0xFFE5E7EB)),
                 ),
               ),
               child: Row(
@@ -537,11 +568,15 @@ class LecturerExamSessionTab extends StatelessWidget {
                       shape: BoxShape.circle,
                       color: opt.isCorrect
                           ? const Color(0xFF16A34A)
-                          : Colors.white,
+                          : (q.isTrueFalse
+                                ? const Color(0xFFDC2626)
+                                : Colors.white),
                       border: Border.all(
                         color: opt.isCorrect
                             ? const Color(0xFF16A34A)
-                            : MethusSubpageAppBar.cardBorder,
+                            : (q.isTrueFalse
+                                  ? const Color(0xFFDC2626)
+                                  : MethusSubpageAppBar.cardBorder),
                       ),
                     ),
                     child: Text(
@@ -549,7 +584,7 @@ class LecturerExamSessionTab extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: opt.isCorrect
+                        color: (opt.isCorrect || q.isTrueFalse)
                             ? Colors.white
                             : MethusSubpageAppBar.textPrimary,
                       ),
@@ -562,13 +597,36 @@ class LecturerExamSessionTab extends StatelessWidget {
                       style: TextStyle(
                         color: MethusSubpageAppBar.textPrimary,
                         fontSize: 13.5,
-                        fontWeight: opt.isCorrect
+                        fontWeight: (opt.isCorrect || q.isTrueFalse)
                             ? FontWeight.w600
                             : FontWeight.w400,
                       ),
                     ),
                   ),
-                  if (opt.isCorrect)
+                  if (q.isTrueFalse)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: opt.isCorrect
+                            ? const Color(0xFFDCFCE7)
+                            : const Color(0xFFFEE2E2),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        opt.isCorrect ? 'Đúng' : 'Sai',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: opt.isCorrect
+                              ? const Color(0xFF15803D)
+                              : const Color(0xFFB91C1C),
+                        ),
+                      ),
+                    )
+                  else if (opt.isCorrect)
                     const Icon(
                       Icons.check_circle_rounded,
                       color: Color(0xFF16A34A),

@@ -136,7 +136,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   bool _isAssignmentCompleted(AssignmentModel assignment) {
     final sub = _submissionsByAssignment[assignment.id];
     if (sub == null) return false;
-    final quizData = StudentQuizSubmissionData.tryParse(sub.content);
+    final quizData = StudentQuizSubmissionData.resolveFromSubmission(sub);
     if (quizData != null) {
       return quizData.vivaCompleted;
     }

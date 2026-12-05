@@ -15,6 +15,7 @@ class LecturerSubmissionsTab extends StatelessWidget {
     required this.isLoading,
     required this.onRefresh,
     required this.onOpenDetail,
+    required this.onOpenVivaReview,
     required this.onGrade,
   });
 
@@ -24,6 +25,7 @@ class LecturerSubmissionsTab extends StatelessWidget {
   final bool isLoading;
   final Future<void> Function() onRefresh;
   final ValueChanged<SubmissionModel> onOpenDetail;
+  final ValueChanged<SubmissionModel> onOpenVivaReview;
   final void Function(SubmissionModel sub, {double? suggestedScore}) onGrade;
 
   @override
@@ -118,7 +120,7 @@ class LecturerSubmissionsTab extends StatelessWidget {
   Widget _buildSubmissionCard(SubmissionModel sub) {
     final studentName = sub.student?.fullName ?? 'Học sinh';
     final studentCode = sub.student?.studentCodeText ?? 'N/A';
-    final quizData = StudentQuizSubmissionData.tryParse(sub.content);
+    final quizData = StudentQuizSubmissionData.resolveFromSubmission(sub);
     final eval = quizData?.evaluate(
       examConfig.questions,
       maxScore: assignment.maxScore,
@@ -128,6 +130,9 @@ class LecturerSubmissionsTab extends StatelessWidget {
       examConfig,
       maxScore: assignment.maxScore,
     );
+    final vivaCompleted = quizData?.vivaCompleted == true;
+    final vivaScore = quizData?.vivaScore;
+    final vivaCount = quizData?.vivaRecords.length ?? 0;
 
     String workPreview;
     if (quizData != null && eval != null && eval.totalQuestions > 0) {
@@ -135,10 +140,11 @@ class LecturerSubmissionsTab extends StatelessWidget {
           ? ' (Tự nộp do thoát màn hình)'
           : (quizData.autoSubmitted ? ' (Tự thu khi hết giờ)' : '');
       workPreview =
-          'Trắc nghiệm: chọn ${eval.answeredCount}/${eval.totalQuestions} câu • '
+          'Bài thi: chọn ${eval.answeredCount}/${eval.totalQuestions} câu • '
           'Đúng ${eval.correctCount}/${eval.totalQuestions} câu$submitTag';
     } else if (quizData != null) {
-      workPreview = 'Đã nộp ${quizData.answers.length} câu trả lời trắc nghiệm';
+      workPreview =
+          'Đã nộp ${quizData.answers.length + quizData.trueFalseAnswers.length} câu trả lời';
     } else if (sub.content != null && sub.content!.trim().isNotEmpty) {
       workPreview = 'Bài làm: ${sub.content!.trim()}';
     } else if (sub.fileUrl != null && sub.fileUrl!.trim().isNotEmpty) {
@@ -245,32 +251,65 @@ class LecturerSubmissionsTab extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: 4),
+          Text(
+            vivaCompleted
+                ? 'Vấn đáp: Đã hoàn thành'
+                      '${vivaScore != null ? ' • Điểm: $vivaScore/${assignment.maxScore}' : ''}'
+                      '${vivaCount > 0 ? ' ($vivaCount câu)' : ''}'
+                : 'Vấn đáp: Chưa hoàn thành',
+            style: TextStyle(
+              color: vivaCompleted
+                  ? const Color(0xFF15803D)
+                  : const Color(0xFFB45309),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => onOpenDetail(sub),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: MethusSubpageAppBar.forestGreen,
-                  side: const BorderSide(color: MethusSubpageAppBar.cardBorder),
-                  visualDensity: VisualDensity.compact,
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => onOpenVivaReview(sub),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: MethusSubpageAppBar.forestGreen,
+                    side: const BorderSide(
+                      color: MethusSubpageAppBar.cardBorder,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.psychology_alt_outlined, size: 17),
+                  label: const Text('Xem vấn đáp'),
                 ),
-                icon: const Icon(Icons.visibility_outlined, size: 17),
-                label: const Text('Xem bài làm'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.tonalIcon(
-                onPressed: () => onGrade(sub, suggestedScore: eval?.autoScore),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFEDF6ED),
-                  foregroundColor: MethusSubpageAppBar.forestGreen,
-                  visualDensity: VisualDensity.compact,
+                OutlinedButton.icon(
+                  onPressed: () => onOpenDetail(sub),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: MethusSubpageAppBar.forestGreen,
+                    side: const BorderSide(
+                      color: MethusSubpageAppBar.cardBorder,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.visibility_outlined, size: 17),
+                  label: const Text('Xem bài làm'),
                 ),
-                icon: const Icon(Icons.edit_note_rounded, size: 18),
-                label: const Text('Nhận xét / Điểm'),
-              ),
-            ],
+                FilledButton.tonalIcon(
+                  onPressed: () => onGrade(sub, suggestedScore: eval?.autoScore),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFEDF6ED),
+                    foregroundColor: MethusSubpageAppBar.forestGreen,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.edit_note_rounded, size: 18),
+                  label: const Text('Nhận xét / Điểm'),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -423,6 +462,7 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
                         _buildQuestionReviewItem(
                           q,
                           selectedLabel: quizData!.selectedFor(q.number),
+                          trueFalseSelections: quizData!.trueFalseFor(q.number),
                         )
                     else ...[
                       if (submission.content != null &&
@@ -476,7 +516,101 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
     );
   }
 
-  Widget _buildQuestionReviewItem(ExamQuestion q, {String? selectedLabel}) {
+  Widget _buildQuestionReviewItem(
+    ExamQuestion q, {
+    String? selectedLabel,
+    Map<String, bool>? trueFalseSelections,
+  }) {
+    if (q.isTrueFalse) {
+      var matchedCount = 0;
+      var answeredCount = 0;
+      for (final opt in q.options) {
+        final pick = trueFalseSelections?[opt.label.toUpperCase()];
+        if (pick != null) {
+          answeredCount++;
+          if (pick == opt.isCorrect) matchedCount++;
+        }
+      }
+      final allRight =
+          q.options.isNotEmpty && matchedCount == q.options.length;
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: MethusSubpageAppBar.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Câu ${q.number} (Đúng / Sai). ${q.question}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: answeredCount == 0
+                        ? const Color(0xFFF3F4F6)
+                        : allRight
+                        ? const Color(0xFFDCFCE7)
+                        : const Color(0xFFFEE2E2),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    answeredCount == 0
+                        ? 'Bỏ trống'
+                        : 'Đúng $matchedCount/${q.options.length} ý',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: answeredCount == 0
+                          ? MethusSubpageAppBar.textMuted
+                          : allRight
+                          ? const Color(0xFF15803D)
+                          : const Color(0xFFB91C1C),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final opt in q.options)
+              Builder(
+                builder: (context) {
+                  final pick = trueFalseSelections?[opt.label.toUpperCase()];
+                  final isMatched = pick != null && pick == opt.isCorrect;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${opt.label}. ${opt.text}  [Đáp án: ${opt.isCorrect ? 'Đúng' : 'Sai'}]'
+                      '${pick == null ? '  • Bỏ trống' : '  ← Học sinh: ${pick ? 'Đúng' : 'Sai'}'}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: pick == null
+                            ? MethusSubpageAppBar.textMuted
+                            : (isMatched
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFFB91C1C)),
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      );
+    }
+
     final picked = selectedLabel?.toUpperCase();
     final right = q.correctLabel?.toUpperCase();
     final isStudentRight = picked != null && right != null && picked == right;

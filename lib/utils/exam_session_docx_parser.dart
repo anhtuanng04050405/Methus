@@ -16,7 +16,28 @@ final RegExp _optionLineRegex = RegExp(
   r'^\s*(\*)?\s*([A-Ha-h])\s*(\*)?\s*[\.:\)]\s*(\*)?\s*(.*)$',
 );
 
-/// Đọc danh sách câu hỏi trắc nghiệm từ file Word `.docx` theo mẫu `lib/assets/cauhoi_mau.docx`.
+final RegExp _bareTrueFalseLineRegex = RegExp(
+  r'^\s*(\*)?\s*(Đúng|Dung|Sai|True|False)\s*(\*)?\s*$',
+  caseSensitive: false,
+);
+
+final RegExp _trueFalseStemHintRegex = RegExp(
+  r'(?:đúng\s*[/\-]?\s*sai|đúng\s+hay\s+sai|\[đs\]|\(đ/s\)|true\s*/\s*false)',
+  caseSensitive: false,
+);
+
+final RegExp _trailingTrueTagRegex = RegExp(
+  r'(?:\s*[\[\(]\s*(?:Đúng|Dung|Đ|True)\s*[\]\)]|\s*[-–:]\s*(?:Đúng|True))\s*$',
+  caseSensitive: false,
+);
+
+final RegExp _trailingFalseTagRegex = RegExp(
+  r'(?:\s*[\[\(]\s*(?:Sai|S|False)\s*[\]\)]|\s*[-–:]\s*(?:Sai|False))\s*$',
+  caseSensitive: false,
+);
+
+/// Đọc danh sách câu hỏi trắc nghiệm và câu hỏi Đúng/Sai từ file Word `.docx`
+/// theo mẫu `lib/assets/cauhoi_mau.docx`.
 List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
   final Archive archive;
   try {
@@ -71,22 +92,32 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
   int? currentNumber;
   final currentStemParts = <String>[];
   var currentOptions = <ExamOption>[];
+  var hasExplicitTrueFalseTag = false;
 
   void flushQuestion() {
     if (currentNumber == null && currentStemParts.isEmpty) return;
     final stem = currentStemParts.join('\n').trim();
     if (stem.isNotEmpty && currentOptions.isNotEmpty) {
+      final correctCount = currentOptions.where((o) => o.isCorrect).length;
+      final isTrueFalse =
+          hasExplicitTrueFalseTag ||
+          correctCount > 1 ||
+          _trueFalseStemHintRegex.hasMatch(stem);
       questions.add(
         ExamQuestion(
           number: currentNumber ?? (questions.length + 1),
           question: stem,
           options: List<ExamOption>.unmodifiable(currentOptions),
+          type: isTrueFalse
+              ? ExamQuestionType.trueFalse
+              : ExamQuestionType.singleChoice,
         ),
       );
     }
     currentNumber = null;
     currentStemParts.clear();
     currentOptions = <ExamOption>[];
+    hasExplicitTrueFalseTag = false;
   }
 
   for (final line in lines) {
@@ -115,11 +146,38 @@ List<ExamQuestion> parseQuestionsFromDocx(Uint8List bytes) {
       if (startsWithStar) {
         optionText = optionText.substring(1).trim();
       }
+      var isCorrect = hasStar || startsWithStar;
+      if (_trailingTrueTagRegex.hasMatch(optionText)) {
+        isCorrect = true;
+        hasExplicitTrueFalseTag = true;
+        optionText = optionText.replaceAll(_trailingTrueTagRegex, '').trim();
+      } else if (_trailingFalseTagRegex.hasMatch(optionText)) {
+        isCorrect = false;
+        hasExplicitTrueFalseTag = true;
+        optionText = optionText.replaceAll(_trailingFalseTagRegex, '').trim();
+      }
       currentOptions.add(
         ExamOption(
           label: label,
           text: optionText,
-          isCorrect: hasStar || startsWithStar,
+          isCorrect: isCorrect,
+        ),
+      );
+      continue;
+    }
+
+    final bareTfMatch = _bareTrueFalseLineRegex.firstMatch(line);
+    if (bareTfMatch != null &&
+        (currentNumber != null || currentStemParts.isNotEmpty)) {
+      final hasStar = bareTfMatch.group(1) == '*' || bareTfMatch.group(3) == '*';
+      final rawWord = (bareTfMatch.group(2) ?? '').trim();
+      final nextLabel = String.fromCharCode(65 + currentOptions.length);
+      hasExplicitTrueFalseTag = true;
+      currentOptions.add(
+        ExamOption(
+          label: nextLabel,
+          text: rawWord,
+          isCorrect: hasStar,
         ),
       );
       continue;

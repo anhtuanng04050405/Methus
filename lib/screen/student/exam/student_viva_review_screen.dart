@@ -41,8 +41,8 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final quizData = StudentQuizSubmissionData.tryParse(
-      widget.submission.content,
+    final quizData = StudentQuizSubmissionData.resolveFromSubmission(
+      widget.submission,
     );
     final vivaScore = quizData?.vivaScore;
     final vivaRecords = quizData?.vivaRecords ?? const <VivaQuestionRecord>[];

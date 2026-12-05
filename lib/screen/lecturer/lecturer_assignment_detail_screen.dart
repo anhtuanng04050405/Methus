@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_ai_analysis_tab.dart';
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_exam_session_tab.dart';
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_submissions_tab.dart';
+import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_viva_review_screen.dart';
 import 'package:demo_app/screen/methus_floating_nav_bar.dart';
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
+import 'package:demo_app/services/viva_answers_service.dart';
 import 'package:demo_app/utils/exam_session_docx_parser.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:file_picker/file_picker.dart';
@@ -23,6 +25,7 @@ class LecturerAssignmentDetailScreen extends StatefulWidget {
     required this.assignment,
     this.assignmentsService,
     this.submissionsService,
+    this.vivaAnswersService,
     this.onPickDocxFile,
     this.onSaveDocxTemplate,
   });
@@ -30,6 +33,7 @@ class LecturerAssignmentDetailScreen extends StatefulWidget {
   final AssignmentModel assignment;
   final AssignmentsService? assignmentsService;
   final SubmissionsService? submissionsService;
+  final VivaAnswersService? vivaAnswersService;
   final Future<({String name, Uint8List bytes})?> Function()? onPickDocxFile;
   final Future<bool> Function(Uint8List bytes, String fileName)?
       onSaveDocxTemplate;
@@ -191,6 +195,7 @@ class _LecturerAssignmentDetailScreenState
       final updated = await _assignmentsService.update(
         _assignment.id,
         description: nextConfig.encodeDescription(),
+        questionsJson: _examConfig.questions.map((q) => q.toMap()).toList(),
         dueDate: _closeAtDraft,
         clearDueDate: _closeAtDraft == null,
       );
@@ -200,6 +205,9 @@ class _LecturerAssignmentDetailScreenState
         _examConfig = nextConfig;
       });
       showInfoSnackBar(context, 'Đã lưu thời gian mở kíp thi & thời gian làm bài.');
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(updated);
+      }
     } catch (error) {
       if (mounted) showErrorMessageSnackBar(context, error);
     } finally {
@@ -311,6 +319,7 @@ class _LecturerAssignmentDetailScreenState
       final updated = await _assignmentsService.update(
         _assignment.id,
         description: nextConfig.encodeDescription(),
+        questionsJson: questions.map((q) => q.toMap()).toList(),
         dueDate: _closeAtDraft,
         clearDueDate: _closeAtDraft == null,
       );
@@ -359,8 +368,24 @@ class _LecturerAssignmentDetailScreenState
     }
   }
 
+  Future<void> _openVivaReview(SubmissionModel sub) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => LecturerVivaReviewScreen(
+          assignment: _assignment,
+          submission: sub,
+          submissionsService: _submissionsService,
+          vivaAnswersService: widget.vivaAnswersService,
+        ),
+      ),
+    );
+    if (changed == true && mounted) {
+      await _loadSubmissions();
+    }
+  }
+
   Future<void> _openSubmissionDetail(SubmissionModel sub) async {
-    final quizData = StudentQuizSubmissionData.tryParse(sub.content);
+    final quizData = StudentQuizSubmissionData.resolveFromSubmission(sub);
     final eval = quizData?.evaluate(
       _examConfig.questions,
       maxScore: _assignment.maxScore,
@@ -456,6 +481,7 @@ class _LecturerAssignmentDetailScreenState
               isLoading: _isLoadingSubmissions,
               onRefresh: _loadSubmissions,
               onOpenDetail: _openSubmissionDetail,
+              onOpenVivaReview: _openVivaReview,
               onGrade: _gradeSubmission,
             ),
             LecturerAiAnalysisTab(

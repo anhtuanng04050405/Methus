@@ -9,6 +9,7 @@ class AssignmentModel {
     required this.maxScore,
     this.assignmentCode,
     this.description,
+    this.questionsJson = const [],
     this.dueDate,
     this.createdAt,
   });
@@ -20,6 +21,7 @@ class AssignmentModel {
   final String classId;
   final String title;
   final String? description;
+  final List<Map<String, dynamic>> questionsJson;
   final DateTime? dueDate;
   final double maxScore;
   final DateTime? createdAt;
@@ -30,12 +32,19 @@ class AssignmentModel {
       : 'BT-${assignmentCode.toString().padLeft(3, '0')}';
 
   factory AssignmentModel.fromMap(Map<String, dynamic> map) {
+    final rawQuestions = map['questions'];
     return AssignmentModel(
       id: map['id']?.toString() ?? '',
       assignmentCode: _parseInt(map['assignment_code']),
       classId: map['class_id']?.toString() ?? '',
       title: map['title']?.toString() ?? '',
       description: map['description']?.toString(),
+      questionsJson: rawQuestions is List
+          ? rawQuestions
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+          : const [],
       dueDate: map['due_date'] == null
           ? null
           : DateTime.tryParse(map['due_date'].toString()),
@@ -127,11 +136,12 @@ class AssignmentsService {
     String id, {
     String? title,
     String? description,
+    List<Map<String, dynamic>>? questionsJson,
     DateTime? dueDate,
     bool clearDueDate = false,
     double? maxScore,
   }) async {
-    final payload = <String, dynamic>{
+    final basePayload = <String, dynamic>{
       if (title != null) 'title': title.trim(),
       if (description != null)
         'description': description.trim().isEmpty ? null : description.trim(),
@@ -141,13 +151,29 @@ class AssignmentsService {
         'due_date': dueDate.toUtc().toIso8601String(),
       'max_score': ?maxScore,
     };
-    final row = await _supabase
-        .from('assignments')
-        .update(payload)
-        .eq('id', id)
-        .select()
-        .single();
-    return AssignmentModel.fromMap(row);
+    final v2Payload = <String, dynamic>{
+      ...basePayload,
+      'questions': ?questionsJson,
+    };
+    try {
+      final row = await _supabase
+          .from('assignments')
+          .update(v2Payload)
+          .eq('id', id)
+          .select()
+          .single();
+      return AssignmentModel.fromMap(row);
+    } catch (error) {
+      final msg = error.toString();
+      if (!msg.contains('PGRST204') && !msg.contains('42703')) rethrow;
+      final row = await _supabase
+          .from('assignments')
+          .update(basePayload)
+          .eq('id', id)
+          .select()
+          .single();
+      return AssignmentModel.fromMap(row);
+    }
   }
 
   Future<void> delete(String id) async {

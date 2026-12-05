@@ -1,20 +1,22 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
+import 'package:demo_app/services/viva_answers_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
 
 /// Màn hình Vấn đáp AI sau khi học sinh nộp bài trắc nghiệm.
 ///
-/// Phần hội thoại & chấm điểm vấn đáp bằng AI do kỹ sư AI tích hợp sau.
-/// Hiện tại cung cấp nút **Hoàn thành** để đánh dấu đã xong vấn đáp và thoát ra.
+/// Cho phép học sinh ghi/lưu câu trả lời vấn đáp vào bảng `viva_answers` và `submissions`,
+/// sau đó nhấn **Hoàn thành** để đánh dấu đã xong vấn đáp và thoát ra.
 class StudentExamVivaScreen extends StatefulWidget {
   const StudentExamVivaScreen({
     super.key,
     required this.assignment,
     required this.submission,
     this.submissionsService,
+    this.vivaAnswersService,
     this.justSubmitted = false,
     this.autoSubmitted = false,
     this.submitReason,
@@ -23,6 +25,7 @@ class StudentExamVivaScreen extends StatefulWidget {
   final AssignmentModel assignment;
   final SubmissionModel submission;
   final SubmissionsService? submissionsService;
+  final VivaAnswersService? vivaAnswersService;
   final bool justSubmitted;
   final bool autoSubmitted;
   final String? submitReason;
@@ -33,6 +36,8 @@ class StudentExamVivaScreen extends StatefulWidget {
 
 class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
   late final SubmissionsService _submissionsService;
+  late final VivaAnswersService _vivaAnswersService;
+  late final TextEditingController _vivaAnswerCtrl;
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
   bool _isSaving = false;
 
@@ -40,10 +45,19 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
   void initState() {
     super.initState();
     _submissionsService = widget.submissionsService ?? SubmissionsService();
+    _vivaAnswersService = widget.vivaAnswersService ?? VivaAnswersService();
+    final parsed = StudentQuizSubmissionData.resolveFromSubmission(
+      widget.submission,
+    );
+    final initialAnswer = parsed?.vivaRecords.isNotEmpty == true
+        ? (parsed!.vivaRecords.first.studentAnswer ?? '')
+        : '';
+    _vivaAnswerCtrl = TextEditingController(text: initialAnswer);
   }
 
   @override
   void dispose() {
+    _vivaAnswerCtrl.dispose();
     _scrollProgress.dispose();
     super.dispose();
   }
@@ -52,13 +66,43 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
     if (_isSaving) return;
     setState(() => _isSaving = true);
     try {
+      final now = DateTime.now();
       final parsed =
-          StudentQuizSubmissionData.tryParse(widget.submission.content) ??
+          StudentQuizSubmissionData.resolveFromSubmission(widget.submission) ??
           const StudentQuizSubmissionData(answers: {});
-      final updatedData = parsed.copyWith(vivaCompleted: true);
+      final answerText = _vivaAnswerCtrl.text.trim();
+      var nextRecords = parsed.vivaRecords;
+      if (answerText.isNotEmpty) {
+        final record = VivaQuestionRecord(
+          submissionId: widget.submission.id,
+          number: 1,
+          question:
+              'Giải thích & bảo vệ bài làm: ${widget.assignment.title}',
+          studentAnswer: answerText,
+        );
+        if (nextRecords.isEmpty) {
+          nextRecords = [record];
+        } else {
+          nextRecords = [
+            nextRecords.first.copyWith(studentAnswer: answerText),
+            ...nextRecords.skip(1),
+          ];
+        }
+        await _vivaAnswersService.upsertAnswers(
+          submissionId: widget.submission.id,
+          records: nextRecords,
+        );
+      }
+      final updatedData = parsed.copyWith(
+        vivaCompleted: true,
+        vivaCompletedAt: now,
+        vivaRecords: nextRecords,
+      );
       await _submissionsService.update(
         widget.submission.id,
         content: updatedData.encodeContent(),
+        vivaCompleted: true,
+        vivaCompletedAt: now,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -189,7 +233,7 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
                         const SizedBox(height: 8),
                         const Text(
                           'Khu vực vấn đáp thông minh bằng AI dành cho kỹ sư AI tích hợp.\n'
-                          'Nhấn "Hoàn thành" bên dưới để kết thúc lượt vấn đáp, mở khoá điểm bài thi và quay lại danh sách bài tập.',
+                          'Bạn có thể ghi nhanh phần giải thích bên dưới (nếu muốn) rồi nhấn "Hoàn thành" để lưu bài làm vấn đáp và mở khoá điểm.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: MethusSubpageAppBar.textMuted,
@@ -197,7 +241,34 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
                             height: 1.5,
                           ),
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 16),
+                        TextField(
+                          key: const ValueKey('vivaAnswerField'),
+                          controller: _vivaAnswerCtrl,
+                          maxLines: 3,
+                          decoration: InputDecoration(
+                            labelText:
+                                'Phần trả lời / giải thích vấn đáp (tuỳ chọn)',
+                            hintText:
+                                'Nhập lập luận hoặc giải thích cách làm bài của bạn để giảng viên xem lại...',
+                            alignLabelWithHint: true,
+                            filled: true,
+                            fillColor: const Color(0xFFF9FAFB),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: MethusSubpageAppBar.cardBorder,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(
+                                color: MethusSubpageAppBar.cardBorder,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
                         SizedBox(
                           width: double.infinity,
                           height: 48,

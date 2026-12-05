@@ -112,6 +112,9 @@ class VivaQuestionReviewCard extends StatelessWidget {
         record.expectedAnswer!.trim().isNotEmpty;
     final hasFeedback =
         record.aiFeedback != null && record.aiFeedback!.trim().isNotEmpty;
+    final hasLecturerFeedback =
+        record.lecturerFeedback != null &&
+        record.lecturerFeedback!.trim().isNotEmpty;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -219,6 +222,18 @@ class VivaQuestionReviewCard extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 12.5,
                 color: MethusSubpageAppBar.textMuted,
+                height: 1.4,
+              ),
+            ),
+          ],
+          if (hasLecturerFeedback) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Nhận xét Giảng viên: ${record.lecturerFeedback!.trim()}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: MethusSubpageAppBar.forestGreen,
+                fontWeight: FontWeight.w600,
                 height: 1.4,
               ),
             ),

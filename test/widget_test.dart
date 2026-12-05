@@ -5,6 +5,7 @@ import 'package:demo_app/config/supabase_config.dart';
 import 'package:demo_app/l10n/vi_supabase_auth_localizations.dart';
 import 'package:demo_app/main.dart';
 import 'package:demo_app/screen/auth_error_screen.dart';
+import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_viva_review_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_assignment_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_class_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_home_screen.dart';
@@ -24,6 +25,7 @@ import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/courses_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
+import 'package:demo_app/services/viva_answers_service.dart';
 import 'package:demo_app/utils/exam_session_docx_parser.dart';
 import 'package:demo_app/utils/learning_hub_store.dart';
 import 'package:demo_app/utils/student_excel_parser.dart';
@@ -248,6 +250,9 @@ class _MockSupabaseServer {
         'score': 9.5,
       };
       return jsonResponse(expectsSingle ? row : [row]);
+    }
+    if (path.contains('/rest/v1/viva_answers')) {
+      return jsonResponse(expectsSingle ? <String, dynamic>{} : <Object>[]);
     }
     if (path.endsWith('/user') && request.method == 'GET') {
       return jsonResponse(_fakeStudentUser);
@@ -786,9 +791,14 @@ void main() {
     (tester) async {
       final docxBytes = File('lib/assets/cauhoi_mau.docx').readAsBytesSync();
       final parsedQuestions = parseQuestionsFromDocx(docxBytes);
-      expect(parsedQuestions, hasLength(2));
+      expect(parsedQuestions, hasLength(3));
       expect(parsedQuestions[0].correctLabel, 'C');
       expect(parsedQuestions[1].correctLabel, 'A');
+      expect(parsedQuestions[2].type, ExamQuestionType.trueFalse);
+      expect(parsedQuestions[2].options, hasLength(5));
+      expect(parsedQuestions[2].options[0].isCorrect, isTrue);
+      expect(parsedQuestions[2].options[1].isCorrect, isTrue);
+      expect(parsedQuestions[2].options[2].isCorrect, isFalse);
 
       String? savedDocxTemplate;
       await tester.pumpWidget(
@@ -834,8 +844,14 @@ void main() {
       await tester.tap(find.text('Nhập đề trắc nghiệm từ file Word'));
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Danh sách câu hỏi (2)'));
-      expect(find.text('Danh sách câu hỏi (2)'), findsOneWidget);
+      await tester.ensureVisible(find.text('Danh sách câu hỏi (3)'));
+      expect(find.text('Danh sách câu hỏi (3)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Đúng / Sai'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Đúng / Sai'), findsOneWidget);
       expect(
         _mockServer.requests.any(
           (r) =>
@@ -866,6 +882,52 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Đang phát triển'), findsOneWidget);
+
+      // Kiểm tra nhấn "Lưu thời gian kíp thi" khi có route cha sẽ tự back ra ngoài
+      final now = DateTime.now();
+      final testCfg = AssignmentExamConfig(
+        openAt: now.subtract(const Duration(minutes: 10)),
+        closeAt: now.add(const Duration(minutes: 50)),
+        durationMinutes: 45,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(ctx).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LecturerAssignmentDetailScreen(
+                        assignment: AssignmentModel(
+                          id: _assignmentId,
+                          assignmentCode: 1,
+                          classId: _classId,
+                          title: 'Đề kiểm tra',
+                          description: testCfg.encodeDescription(),
+                          maxScore: 10,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Mở kíp thi'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mở kíp thi'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LecturerAssignmentDetailScreen), findsOneWidget);
+
+      await tester.ensureVisible(find.textContaining('Lưu thời gian kíp thi'));
+      await tester.tap(find.textContaining('Lưu thời gian kíp thi'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LecturerAssignmentDetailScreen), findsNothing);
+      expect(find.text('Mở kíp thi'), findsOneWidget);
     },
   );
 
@@ -873,7 +935,7 @@ void main() {
     'student exam enforces window, single attempt, auto-grading, review, and auto-submit on timeout',
     (tester) async {
       final docxBytes = File('lib/assets/cauhoi_mau.docx').readAsBytesSync();
-      final questions = parseQuestionsFromDocx(docxBytes);
+      final questions = parseQuestionsFromDocx(docxBytes).take(2).toList();
       final now = DateTime.now();
 
       final closedConfig = AssignmentExamConfig(
@@ -1518,6 +1580,139 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'true/false exam questions grade per statement, save viva answer, and lecturer reviews viva',
+    (tester) async {
+      const student = UserProfile(
+        id: _studentId,
+        email: 'tester@gmail.com',
+        fullName: 'Nguyen Van A',
+        role: 'student',
+        studentCode: 100001,
+      );
+      final now = DateTime.now();
+      final tfConfig = AssignmentExamConfig(
+        openAt: now.subtract(const Duration(minutes: 30)),
+        closeAt: now.add(const Duration(minutes: 30)),
+        durationMinutes: 45,
+        questions: const [
+          ExamQuestion(
+            number: 1,
+            question: 'Chọn đúng hoặc sai cho các mệnh đề sau:',
+            type: ExamQuestionType.trueFalse,
+            options: [
+              ExamOption(label: 'A', text: '2 + 2 = 4', isCorrect: true),
+              ExamOption(label: 'B', text: '2 + 3 = 6', isCorrect: false),
+            ],
+          ),
+        ],
+      );
+      final assignment = AssignmentModel(
+        id: 'a-tf-viva',
+        assignmentCode: 1,
+        classId: _classId,
+        title: 'Kiểm tra Đúng Sai & Vấn đáp',
+        description: tfConfig.encodeDescription(),
+        maxScore: 10,
+      );
+      final fakeSubmissions = _FakeSubmissionsService();
+      final fakeVivaAnswers = _FakeVivaAnswersService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StudentExamTakingScreen(
+            assignment: assignment,
+            examConfig: tfConfig,
+            studentProfile: student,
+            submissionsService: fakeSubmissions,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Chọn ý A = Đúng (đúng), ý B = Đúng (sai) -> đúng 1/2 ý = 5.0/10 điểm
+      await tester.tap(find.byKey(const ValueKey('tf_1_A_true')));
+      await tester.tap(find.byKey(const ValueKey('tf_1_B_true')));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('submitExamButton')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Nộp bài').last);
+      await tester.pumpAndSettle();
+
+      // Sau khi nộp sang màn hình Vấn đáp AI -> nhập bài làm vấn đáp và bấm Hoàn thành
+      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
+      final subAfterQuiz = await fakeSubmissions.getByAssignmentAndStudent(
+        assignmentId: assignment.id,
+        studentId: _studentId,
+      );
+      expect(
+        resolveSubmissionScore(subAfterQuiz!, tfConfig, maxScore: 10),
+        5.0,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('vivaAnswerField')),
+        'Em chứng minh mệnh đề A đúng vì 2 + 2 = 4.',
+      );
+      // Mở VivaScreen trực tiếp với fakeVivaAnswers để xác nhận lưu viva_answers
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: StudentExamVivaScreen(
+            assignment: assignment,
+            submission: subAfterQuiz,
+            submissionsService: fakeSubmissions,
+            vivaAnswersService: fakeVivaAnswers,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('vivaAnswerField')),
+        'Em chứng minh mệnh đề A đúng vì 2 + 2 = 4.',
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('completeVivaButton')));
+      await tester.tap(find.byKey(const ValueKey('completeVivaButton')));
+      await tester.pumpAndSettle();
+
+      final savedViva = await fakeVivaAnswers.getBySubmission(subAfterQuiz.id);
+      expect(savedViva, hasLength(1));
+      expect(
+        savedViva.single.studentAnswer,
+        'Em chứng minh mệnh đề A đúng vì 2 + 2 = 4.',
+      );
+
+      // Giảng viên vào Bài nộp của học sinh -> bấm Xem vấn đáp -> thấy bài làm vấn đáp của học sinh
+      final completedSub = (await fakeSubmissions.getById(subAfterQuiz.id))!;
+      expect(completedSub.vivaCompleted, isTrue);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: LecturerAssignmentDetailScreen(
+            assignment: assignment,
+            submissionsService: fakeSubmissions,
+            vivaAnswersService: fakeVivaAnswers,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Bài nộp của học sinh'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Xem vấn đáp'), findsOneWidget);
+      await tester.tap(find.text('Xem vấn đáp'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LecturerVivaReviewScreen), findsOneWidget);
+      expect(
+        find.textContaining('Em chứng minh mệnh đề A đúng vì 2 + 2 = 4.'),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 class _FakeClassStudentsService extends ClassStudentsService {
@@ -1553,6 +1748,18 @@ class _FakeSubmissionsService extends SubmissionsService {
       '$assignmentId::$studentId';
 
   @override
+  Future<SubmissionModel?> getById(String id) async {
+    for (final s in _byKey.values) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<SubmissionModel>> getByAssignment(String assignmentId) async =>
+      _byKey.values.where((s) => s.assignmentId == assignmentId).toList();
+
+  @override
   Future<List<SubmissionModel>> getByStudent(String studentId) async =>
       _byKey.values.where((s) => s.studentId == studentId).toList();
 
@@ -1568,6 +1775,9 @@ class _FakeSubmissionsService extends SubmissionsService {
     required String studentId,
     String? fileUrl,
     String? content,
+    Map<String, dynamic>? quizAnswers,
+    double? autoScore,
+    String? submitReason,
   }) async {
     final k = _key(assignmentId, studentId);
     if (_byKey.containsKey(k)) {
@@ -1579,6 +1789,9 @@ class _FakeSubmissionsService extends SubmissionsService {
       studentId: studentId,
       fileUrl: fileUrl,
       content: content,
+      quizAnswers: quizAnswers,
+      autoScore: autoScore,
+      submitReason: submitReason,
       submittedAt: DateTime.now(),
     );
     _byKey[k] = model;
@@ -1592,6 +1805,13 @@ class _FakeSubmissionsService extends SubmissionsService {
     String? content,
     double? score,
     String? feedback,
+    Map<String, dynamic>? quizAnswers,
+    double? autoScore,
+    String? submitReason,
+    bool? vivaCompleted,
+    DateTime? vivaCompletedAt,
+    double? vivaScore,
+    String? vivaAiFeedback,
   }) async {
     final entry = _byKey.entries.firstWhere((e) => e.value.id == id);
     final old = entry.value;
@@ -1601,12 +1821,68 @@ class _FakeSubmissionsService extends SubmissionsService {
       studentId: old.studentId,
       fileUrl: fileUrl ?? old.fileUrl,
       content: content ?? old.content,
+      quizAnswers: quizAnswers ?? old.quizAnswers,
+      autoScore: autoScore ?? old.autoScore,
+      submitReason: submitReason ?? old.submitReason,
       score: score ?? old.score,
       feedback: feedback ?? old.feedback,
+      vivaCompleted: vivaCompleted ?? old.vivaCompleted,
+      vivaCompletedAt: vivaCompletedAt ?? old.vivaCompletedAt,
+      vivaScore: vivaScore ?? old.vivaScore,
+      vivaAiFeedback: vivaAiFeedback ?? old.vivaAiFeedback,
+      vivaAnswers: old.vivaAnswers,
       submittedAt: old.submittedAt,
       student: old.student,
     );
     _byKey[entry.key] = updated;
+    return updated;
+  }
+}
+
+class _FakeVivaAnswersService extends VivaAnswersService {
+  final Map<String, List<VivaQuestionRecord>> _bySub = {};
+
+  @override
+  Future<List<VivaQuestionRecord>> getBySubmission(String submissionId) async =>
+      _bySub[submissionId] ?? const [];
+
+  @override
+  Future<List<VivaQuestionRecord>> upsertAnswers({
+    required String submissionId,
+    required List<VivaQuestionRecord> records,
+  }) async {
+    _bySub[submissionId] = List<VivaQuestionRecord>.from(records);
+    return _bySub[submissionId]!;
+  }
+
+  @override
+  Future<VivaQuestionRecord?> reviewAnswer({
+    required String submissionId,
+    required int questionNumber,
+    required String questionText,
+    bool? isCorrect,
+    String? expectedAnswer,
+    String? lecturerFeedback,
+  }) async {
+    final current = List<VivaQuestionRecord>.from(
+      _bySub[submissionId] ?? const [],
+    );
+    final idx = current.indexWhere((r) => r.number == questionNumber);
+    final updated = VivaQuestionRecord(
+      submissionId: submissionId,
+      number: questionNumber,
+      question: questionText,
+      studentAnswer: idx >= 0 ? current[idx].studentAnswer : null,
+      expectedAnswer: expectedAnswer,
+      isCorrect: isCorrect,
+      lecturerFeedback: lecturerFeedback,
+    );
+    if (idx >= 0) {
+      current[idx] = updated;
+    } else {
+      current.add(updated);
+    }
+    _bySub[submissionId] = current;
     return updated;
   }
 }

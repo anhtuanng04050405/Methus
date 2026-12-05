@@ -55,7 +55,7 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
   Widget build(BuildContext context) {
     final sub = widget.submission;
     final questions = widget.examConfig.questions;
-    final quizData = StudentQuizSubmissionData.tryParse(sub.content);
+    final quizData = StudentQuizSubmissionData.resolveFromSubmission(sub);
     final eval = quizData?.evaluate(
       questions,
       maxScore: widget.assignment.maxScore,
@@ -278,6 +278,7 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
                 ExamQuestionReviewCard(
                   question: q,
                   selectedLabel: quizData.selectedFor(q.number),
+                  trueFalseSelections: quizData.trueFalseFor(q.number),
                 )
             else ...[
               Container(

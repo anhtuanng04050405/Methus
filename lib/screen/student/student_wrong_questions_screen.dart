@@ -123,7 +123,7 @@ class _StudentWrongQuestionsViewState extends State<StudentWrongQuestionsView> {
           );
           continue;
         }
-        final quiz = StudentQuizSubmissionData.tryParse(sub.content);
+        final quiz = StudentQuizSubmissionData.resolveFromSubmission(sub);
         final config = AssignmentExamConfig.fromAssignment(assignment);
         if (quiz == null || !quiz.vivaCompleted) {
           stats[assignment.classId] = current.copyWith(

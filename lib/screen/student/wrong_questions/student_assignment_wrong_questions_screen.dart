@@ -255,6 +255,7 @@ class _StudentAssignmentWrongQuestionsScreenState
                 ExamQuestionReviewCard(
                   question: q,
                   selectedLabel: widget.quizData.selectedFor(q.number),
+                  trueFalseSelections: widget.quizData.trueFalseFor(q.number),
                 ),
             const SizedBox(height: 18),
             Text(
