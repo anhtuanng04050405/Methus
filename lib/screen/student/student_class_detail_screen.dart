@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
+import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
@@ -12,9 +13,11 @@ import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
 
 /// Màn hình chi tiết lớp học của Sinh viên (`/sv/lop`):
-/// - Hiển thị danh sách kíp thi / bài tập của lớp.
-/// - Chỉ cho phép nhấn "Làm bài" khi đang trong thời gian mở kíp thi và chưa nộp lần nào.
-/// - Nếu đã nộp bài, chỉ cho phép nhấn "Xem bài làm" để xem điểm chấm tự động & đáp án đã chọn.
+/// - Sắp xếp kíp thi / bài tập theo `created_at` tăng dần và đánh số `1, 2, 3...` giống Giảng viên.
+/// - Quản lý 3 trạng thái bài làm:
+///   1. `Chưa tham gia làm bài` -> nút **Làm bài** (chỉ mở trong thời gian kíp thi).
+///   2. `Chưa làm xong vấn đáp` -> ẩn điểm bài làm, hiện nút **Làm vấn đáp**.
+///   3. `Đã hoàn thành` -> hiện điểm bài thi & điểm vấn đáp, hiện nút **Xem bài làm**.
 class StudentClassDetailScreen extends StatefulWidget {
   const StudentClassDetailScreen({
     super.key,
@@ -74,7 +77,18 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
         _submissionsService.getByStudent(widget.studentProfile.id),
       ]);
       if (!mounted) return;
-      final assignments = results[0] as List<AssignmentModel>;
+      final assignments = List<AssignmentModel>.from(
+        results[0] as List<AssignmentModel>,
+      )..sort((a, b) {
+          final aTime = a.createdAt;
+          final bTime = b.createdAt;
+          if (aTime != null && bTime != null) {
+            return aTime.compareTo(bTime);
+          }
+          if (aTime != null) return -1;
+          if (bTime != null) return 1;
+          return (a.assignmentCode ?? 0).compareTo(b.assignmentCode ?? 0);
+        });
       final submissions = results[1] as List<SubmissionModel>;
       setState(() {
         _assignments = assignments;
@@ -87,6 +101,24 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
       showErrorMessageSnackBar(context, error);
+    }
+  }
+
+  Future<void> _openVivaScreen(
+    AssignmentModel assignment,
+    SubmissionModel sub,
+  ) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => StudentExamVivaScreen(
+          assignment: assignment,
+          submission: sub,
+          submissionsService: _submissionsService,
+        ),
+      ),
+    );
+    if (mounted) {
+      await _loadData();
     }
   }
 
@@ -114,7 +146,12 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
   ) async {
     final existing = _submissionsByAssignment[assignment.id];
     if (existing != null) {
-      _openResultScreen(assignment, config, existing);
+      final quiz = StudentQuizSubmissionData.tryParse(existing.content);
+      if (quiz?.vivaCompleted == true) {
+        _openResultScreen(assignment, config, existing);
+      } else {
+        await _openVivaScreen(assignment, existing);
+      }
       return;
     }
 
@@ -158,6 +195,35 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     }
   }
 
+  Widget _buildInfoLine(
+    String label,
+    String value, {
+    Color? valueColor,
+    FontWeight? valueWeight,
+  }) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label ',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: MethusSubpageAppBar.textPrimary,
+            ),
+          ),
+          TextSpan(
+            text: value,
+            style: TextStyle(
+              color: valueColor ?? MethusSubpageAppBar.textPrimary,
+              fontWeight: valueWeight ?? FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+      style: const TextStyle(fontSize: 13, height: 1.4),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cls = widget.classModel;
@@ -184,16 +250,21 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
                   itemCount: _assignments.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) =>
-                      _buildAssignmentCard(_assignments[index]),
+                      _buildAssignmentCard(_assignments[index], index + 1),
                 ),
               ),
             ),
     );
   }
 
-  Widget _buildAssignmentCard(AssignmentModel assignment) {
+  Widget _buildAssignmentCard(AssignmentModel assignment, int orderNumber) {
     final config = AssignmentExamConfig.fromAssignment(assignment);
     final sub = _submissionsByAssignment[assignment.id];
+    final quizData = sub == null
+        ? null
+        : StudentQuizSubmissionData.tryParse(sub.content);
+    final vivaCompleted = quizData?.vivaCompleted == true;
+
     final now = DateTime.now();
     final windowStatus = config.windowStatusAt(now);
     final canStart =
@@ -209,186 +280,160 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
             maxScore: assignment.maxScore,
           );
 
-    final statusInfo = _buildWindowStatusChip(sub, windowStatus);
+    final String statusText;
+    final Color statusColor;
+    if (sub == null) {
+      statusText = 'Chưa tham gia làm bài';
+      statusColor = MethusSubpageAppBar.textMuted;
+    } else if (!vivaCompleted) {
+      statusText = 'Chưa làm xong vấn đáp';
+      statusColor = const Color(0xFFB45309);
+    } else {
+      statusText = 'Đã hoàn thành';
+      statusColor = const Color(0xFF15803D);
+    }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MethusSubpageAppBar.cardBorder),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEDF6ED),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  assignment.codeLabel,
-                  style: const TextStyle(
-                    color: MethusSubpageAppBar.forestGreen,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  assignment.title,
-                  style: const TextStyle(
-                    color: MethusSubpageAppBar.textPrimary,
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusInfo.bg,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  statusInfo.label,
-                  style: TextStyle(
-                    color: statusInfo.fg,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (config.note.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              config.note,
-              style: const TextStyle(color: MethusSubpageAppBar.textMuted),
+    final String yourScoreText;
+    final Color yourScoreColor;
+    if (sub == null) {
+      yourScoreText = 'Chưa có';
+      yourScoreColor = MethusSubpageAppBar.textMuted;
+    } else if (!vivaCompleted) {
+      yourScoreText = 'Bạn chỉ có thể xem khi làm xong vấn đáp';
+      yourScoreColor = const Color(0xFFB45309);
+    } else {
+      yourScoreText = effectiveScore != null
+          ? '$effectiveScore/${assignment.maxScore}'
+          : 'Chờ chấm';
+      yourScoreColor = const Color(0xFF15803D);
+    }
+
+    final String vivaScoreText;
+    final Color vivaScoreColor;
+    if (sub == null || !vivaCompleted) {
+      vivaScoreText = 'Bạn chưa làm vấn đáp';
+      vivaScoreColor = MethusSubpageAppBar.textMuted;
+    } else if (quizData?.vivaScore != null) {
+      vivaScoreText = '${quizData!.vivaScore}/${assignment.maxScore}';
+      vivaScoreColor = const Color(0xFF15803D);
+    } else {
+      vivaScoreText = 'Chờ AI chấm';
+      vivaScoreColor = MethusSubpageAppBar.forestGreen;
+    }
+
+    final scheduleText = config.hasFullWindow
+        ? '${formatDateTimeVi(config.openAt)} - ${formatDateTimeVi(config.closeAt)}'
+        : (assignment.dueDate != null
+              ? formatDateTimeVi(assignment.dueDate)
+              : 'Chưa đặt lịch');
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: CircleAvatar(child: Text('$orderNumber')),
             ),
-          ],
-          const SizedBox(height: 10),
-          Text(
-            [
-              'Điểm tối đa: ${assignment.maxScore}',
-              if (config.hasQuestions) '${config.questions.length} câu hỏi',
-              'Thời gian làm: ${config.effectiveDurationMinutes} phút',
-            ].join(' • '),
-            style: const TextStyle(
-              color: MethusSubpageAppBar.textPrimary,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            config.hasFullWindow
-                ? 'Mở kíp thi: ${formatDateTimeVi(config.openAt)} → ${formatDateTimeVi(config.closeAt)}'
-                : 'Lịch mở kíp thi: Chưa được giảng viên mở',
-            style: const TextStyle(
-              color: MethusSubpageAppBar.textMuted,
-              fontSize: 12.5,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  sub != null
-                      ? (effectiveScore != null
-                            ? 'Điểm của bạn: $effectiveScore/${assignment.maxScore} (1/1 lượt làm)'
-                            : 'Đã nộp lúc ${formatDateTimeVi(sub.submittedAt)}')
-                      : switch (windowStatus) {
-                          ExamWindowStatus.open => config.hasQuestions
-                              ? 'Chỉ được làm 1 lần duy nhất'
-                              : 'Chưa có câu hỏi trong kíp thi',
-                          ExamWindowStatus.upcoming =>
-                            'Chưa đến giờ mở kíp thi',
-                          ExamWindowStatus.closed =>
-                            'Đã hết thời gian mở kíp thi',
-                          ExamWindowStatus.notScheduled =>
-                            'Chưa trong thời gian mở kíp thi',
-                        },
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: sub != null
-                        ? const Color(0xFF15803D)
-                        : MethusSubpageAppBar.textMuted,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (sub != null)
-                OutlinedButton.icon(
-                  onPressed: () => _openResultScreen(assignment, config, sub),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: MethusSubpageAppBar.forestGreen,
-                    side: const BorderSide(
-                      color: MethusSubpageAppBar.cardBorder,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    assignment.title,
+                    style: const TextStyle(
+                      color: MethusSubpageAppBar.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  icon: const Icon(Icons.visibility_outlined, size: 18),
-                  label: const Text('Xem bài làm'),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: canStart
-                      ? () => _startExamAttempt(assignment, config)
-                      : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: MethusSubpageAppBar.forestGreen,
-                    foregroundColor: Colors.white,
+                  const SizedBox(height: 6),
+                  _buildInfoLine(
+                    'Trạng thái bài làm:',
+                    statusText,
+                    valueColor: statusColor,
+                    valueWeight: FontWeight.w600,
                   ),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 19),
-                  label: const Text('Làm bài'),
-                ),
-            ],
-          ),
-        ],
+                  _buildInfoLine(
+                    'Điểm của bạn:',
+                    yourScoreText,
+                    valueColor: yourScoreColor,
+                    valueWeight: vivaCompleted
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                  _buildInfoLine(
+                    'Điểm vấn đáp:',
+                    vivaScoreText,
+                    valueColor: vivaScoreColor,
+                    valueWeight: vivaCompleted
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                  ),
+                  _buildInfoLine('Số câu hỏi:', '${config.questions.length}'),
+                  _buildInfoLine('Kíp thi:', scheduleText),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: sub == null
+                        ? FilledButton.icon(
+                            onPressed: canStart
+                                ? () => _startExamAttempt(assignment, config)
+                                : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: MethusSubpageAppBar.forestGreen,
+                              foregroundColor: Colors.white,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Làm bài'),
+                          )
+                        : (!vivaCompleted
+                              ? FilledButton.icon(
+                                  onPressed: () =>
+                                      _openVivaScreen(assignment, sub),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor:
+                                        MethusSubpageAppBar.forestGreen,
+                                    foregroundColor: Colors.white,
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.psychology_alt_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Làm vấn đáp'),
+                                )
+                              : OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _openResultScreen(assignment, config, sub),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor:
+                                        MethusSubpageAppBar.forestGreen,
+                                    side: const BorderSide(
+                                      color: MethusSubpageAppBar.cardBorder,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.visibility_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Xem bài làm'),
+                                )),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
-  }
-
-  ({String label, Color bg, Color fg}) _buildWindowStatusChip(
-    SubmissionModel? sub,
-    ExamWindowStatus status,
-  ) {
-    if (sub != null) {
-      return (
-        label: 'Đã nộp',
-        bg: const Color(0xFFDCFCE7),
-        fg: const Color(0xFF15803D),
-      );
-    }
-    return switch (status) {
-      ExamWindowStatus.open => (
-        label: 'Đang mở',
-        bg: const Color(0xFFDCFCE7),
-        fg: const Color(0xFF15803D),
-      ),
-      ExamWindowStatus.upcoming => (
-        label: 'Sắp mở',
-        bg: const Color(0xFFFEF3C7),
-        fg: const Color(0xFFB45309),
-      ),
-      ExamWindowStatus.closed => (
-        label: 'Đã đóng',
-        bg: const Color(0xFFFEE2E2),
-        fg: const Color(0xFFB91C1C),
-      ),
-      ExamWindowStatus.notScheduled => (
-        label: 'Chưa mở',
-        bg: const Color(0xFFF3F4F6),
-        fg: MethusSubpageAppBar.textMuted,
-      ),
-    };
   }
 }

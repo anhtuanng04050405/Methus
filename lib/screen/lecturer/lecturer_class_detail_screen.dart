@@ -513,6 +513,7 @@ class _LecturerClassDetailScreenState extends State<LecturerClassDetailScreen> {
                   ClassAssignmentsTab(
                     assignments: _assignments,
                     allSubmissions: _allSubmissions,
+                    activeStudentCount: _activeStudents.length,
                     onRefresh: _loadData,
                     onOpenDetail: _openAssignmentDetail,
                     onEdit: (a) => unawaited(_openAssignmentDialog(existing: a)),

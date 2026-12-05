@@ -131,7 +131,9 @@ class LecturerSubmissionsTab extends StatelessWidget {
 
     String workPreview;
     if (quizData != null && eval != null && eval.totalQuestions > 0) {
-      final submitTag = quizData.autoSubmitted ? ' (Tự thu khi hết giờ)' : '';
+      final submitTag = quizData.leftScreenAutoSubmit
+          ? ' (Tự nộp do thoát màn hình)'
+          : (quizData.autoSubmitted ? ' (Tự thu khi hết giờ)' : '');
       workPreview =
           'Trắc nghiệm: chọn ${eval.answeredCount}/${eval.totalQuestions} câu • '
           'Đúng ${eval.correctCount}/${eval.totalQuestions} câu$submitTag';

@@ -675,7 +675,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
         children: [
           Text(
-            'Lớp học & Bài tập (/sv/lop)',
+            'Lớp học',
             style: Theme.of(
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
@@ -713,33 +713,61 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       ];
     }
 
-    return _enrollments.map((enrollment) {
-      final cls = enrollment.classInfo;
-      if (cls == null) return const SizedBox.shrink();
+    final validEnrollments = _enrollments
+        .where((enrollment) => enrollment.classInfo != null)
+        .toList();
+
+    return validEnrollments.asMap().entries.map((entry) {
+      final orderNumber = entry.key + 1;
+      final enrollment = entry.value;
+      final cls = enrollment.classInfo!;
+      final courseName = cls.course?.name.trim() ?? '';
+      final titleText = courseName.isNotEmpty ? courseName : cls.name;
+      final hasRoom = cls.room != null && cls.room!.trim().isNotEmpty;
+
+      Widget infoLine(String label, String value) {
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$label ',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              TextSpan(text: value),
+            ],
+          ),
+          style: const TextStyle(fontSize: 13, height: 1.4),
+        );
+      }
+
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Card(
           child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
             leading: CircleAvatar(
               backgroundColor: _studentGreen.withValues(alpha: 0.14),
               foregroundColor: _studentGreen,
-              child: Text(
-                cls.classCode?.toString() ??
-                    (cls.name.isNotEmpty ? cls.name[0].toUpperCase() : 'L'),
-              ),
+              child: Text('$orderNumber'),
             ),
             title: Text(
-              cls.name,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              titleText,
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            subtitle: Text(
-              [
-                cls.codeLabel,
-                'HK: ${cls.semester}',
-                if (cls.room != null && cls.room!.isNotEmpty)
-                  'Phòng: ${cls.room}',
-                if (cls.course != null) cls.course!.name,
-              ].join(' • '),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  infoLine('Mã lớp:', cls.codeLabel),
+                  infoLine('Tên lớp:', cls.name),
+                  infoLine('Học kì:', cls.semester),
+                  if (hasRoom) infoLine('Phòng:', cls.room!.trim()),
+                ],
+              ),
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {

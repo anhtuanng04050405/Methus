@@ -75,7 +75,7 @@ class AssignmentsService {
         .from('assignments')
         .select()
         .eq('class_id', classId)
-        .order('created_at', ascending: false);
+        .order('created_at', ascending: true);
     return rows.map(AssignmentModel.fromMap).toList();
   }
 

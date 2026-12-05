@@ -10,6 +10,7 @@ import 'package:demo_app/screen/lecturer/lecturer_class_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_home_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
+import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
@@ -403,11 +404,11 @@ void main() {
 
     expect(find.text('100001'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('GT01 - Giai tich 1'),
+      find.text('Tên lớp: GT01 - Giai tich 1'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('GT01 - Giai tich 1'), findsOneWidget);
+    expect(find.text('Tên lớp: GT01 - Giai tich 1'), findsOneWidget);
   });
 
   testWidgets('supports OTP forgot-password flow inside the app', (
@@ -945,14 +946,29 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Nộp bài').last);
       await tester.pumpAndSettle();
 
-      // Tự động chuyển sang trang kết quả & xem lại bài làm.
-      expect(find.byType(StudentExamResultScreen), findsOneWidget);
-      expect(find.text('5.0 / 10.0'), findsOneWidget);
-      expect(find.text('Đúng 1/2 câu'), findsOneWidget);
+      // Tự động chuyển sang trang Vấn đáp AI trước khi cho xem điểm.
+      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('completeVivaButton')), findsOneWidget);
 
-      // Quay lại danh sách kíp thi -> chỉ còn nút "Xem bài làm", không được làm lại.
+      // Nếu thoát ra trước khi bấm Hoàn thành -> trạng thái "Chưa làm xong vấn đáp", ẩn điểm.
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Chưa làm xong vấn đáp'), findsOneWidget);
+      expect(
+        find.textContaining('Bạn chỉ có thể xem khi làm xong vấn đáp'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(FilledButton, 'Làm vấn đáp'), findsOneWidget);
+
+      // Vào lại trang Vấn đáp AI và bấm nút "Hoàn thành" để thoát ra & mở khoá điểm.
+      await tester.tap(find.widgetWithText(FilledButton, 'Làm vấn đáp'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('completeVivaButton')));
+      await tester.pumpAndSettle();
+
+      // Quay lại danh sách -> trạng thái "Đã hoàn thành", hiện điểm 5.0/10.0 và nút "Xem bài làm".
+      expect(find.textContaining('Đã hoàn thành'), findsOneWidget);
+      expect(find.textContaining('5.0/10.0'), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Xem bài làm'), findsOneWidget);
       expect(
         tester
@@ -963,6 +979,13 @@ void main() {
             .onPressed,
         isNull,
       );
+
+      // Nhấn "Xem bài làm" -> xem chi tiết điểm và từng câu đã chọn.
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Xem bài làm'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentExamResultScreen), findsOneWidget);
+      expect(find.text('5.0 / 10.0'), findsOneWidget);
+      expect(find.text('Đúng 1/2 câu'), findsOneWidget);
 
       // Kiểm tra tự động thu bài khi hết giờ.
       final timeoutSubmissions = _FakeSubmissionsService();
@@ -995,11 +1018,66 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
 
-      expect(find.byType(StudentExamResultScreen), findsOneWidget);
-      expect(find.text('10.0 / 10.0'), findsOneWidget);
+      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
       expect(
         find.textContaining('hệ thống đã tự động thu bài'),
         findsOneWidget,
+      );
+      final savedTimeout = await timeoutSubmissions.getByAssignmentAndStudent(
+        assignmentId: 'timeout-exam',
+        studentId: _studentId,
+      );
+      expect(
+        resolveSubmissionScore(savedTimeout!, openConfig, maxScore: 10),
+        10.0,
+      );
+
+      // Kiểm tra chế độ phát hiện thoát màn hình (ẩn app / chuyển ứng dụng -> nộp & chấm luôn).
+      final leaveScreenSubmissions = _FakeSubmissionsService();
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: StudentExamTakingScreen(
+            assignment: const AssignmentModel(
+              id: 'leave-screen-exam',
+              assignmentCode: 4,
+              classId: _classId,
+              title: 'Đề chống thoát màn hình',
+              maxScore: 10,
+            ),
+            examConfig: openConfig,
+            studentProfile: student,
+            submissionsService: leaveScreenSubmissions,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('C. Phương án 3').first);
+      await tester.pump();
+
+      // Mô phỏng học sinh bấm Home / chuyển ứng dụng khác rồi quay lại app.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
+      expect(
+        find.textContaining('Phát hiện thoát màn hình làm bài'),
+        findsOneWidget,
+      );
+      final savedLeave = await leaveScreenSubmissions.getByAssignmentAndStudent(
+        assignmentId: 'leave-screen-exam',
+        studentId: _studentId,
+      );
+      expect(
+        resolveSubmissionScore(savedLeave!, openConfig, maxScore: 10),
+        5.0,
       );
     },
   );
@@ -1051,5 +1129,30 @@ class _FakeSubmissionsService extends SubmissionsService {
     );
     _byKey[k] = model;
     return model;
+  }
+
+  @override
+  Future<SubmissionModel> update(
+    String id, {
+    String? fileUrl,
+    String? content,
+    double? score,
+    String? feedback,
+  }) async {
+    final entry = _byKey.entries.firstWhere((e) => e.value.id == id);
+    final old = entry.value;
+    final updated = SubmissionModel(
+      id: old.id,
+      assignmentId: old.assignmentId,
+      studentId: old.studentId,
+      fileUrl: fileUrl ?? old.fileUrl,
+      content: content ?? old.content,
+      score: score ?? old.score,
+      feedback: feedback ?? old.feedback,
+      submittedAt: old.submittedAt,
+      student: old.student,
+    );
+    _byKey[entry.key] = updated;
+    return updated;
   }
 }

@@ -389,8 +389,7 @@ class _LecturerAssignmentDetailScreenState
       backgroundColor: MethusSubpageAppBar.bgSurface,
       extendBody: true,
       appBar: MethusSubpageAppBar(
-        title: _assignment.codeLabel,
-        subtitle: _assignment.title,
+        title: _assignment.title,
         scrollProgress: _scrollProgress,
       ),
       bottomNavigationBar: MethusFloatingNavBar(

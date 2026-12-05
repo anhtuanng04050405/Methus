@@ -2,7 +2,6 @@ import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
-import 'package:demo_app/utils/learning_hub_store.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
 
@@ -12,6 +11,7 @@ class ClassAssignmentsTab extends StatelessWidget {
     super.key,
     required this.assignments,
     required this.allSubmissions,
+    required this.activeStudentCount,
     required this.onRefresh,
     required this.onOpenDetail,
     required this.onEdit,
@@ -20,10 +20,26 @@ class ClassAssignmentsTab extends StatelessWidget {
 
   final List<AssignmentModel> assignments;
   final List<SubmissionModel> allSubmissions;
+  final int activeStudentCount;
   final Future<void> Function() onRefresh;
   final ValueChanged<AssignmentModel> onOpenDetail;
   final ValueChanged<AssignmentModel> onEdit;
   final ValueChanged<AssignmentModel> onDelete;
+
+  Widget _buildInfoLine(String label, String value) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label ',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          TextSpan(text: value),
+        ],
+      ),
+      style: const TextStyle(fontSize: 13, height: 1.4),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,39 +49,65 @@ class ClassAssignmentsTab extends StatelessWidget {
       );
     }
 
+    final sortedAssignments = List<AssignmentModel>.from(assignments)
+      ..sort((a, b) {
+        final aTime = a.createdAt;
+        final bTime = b.createdAt;
+        if (aTime != null && bTime != null) {
+          return aTime.compareTo(bTime);
+        }
+        if (aTime != null) return -1;
+        if (bTime != null) return 1;
+        return (a.assignmentCode ?? 0).compareTo(b.assignmentCode ?? 0);
+      });
+
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
-        itemCount: assignments.length,
+        itemCount: sortedAssignments.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
-          final assignment = assignments[index];
+          final assignment = sortedAssignments[index];
           final subCount = allSubmissions
               .where((s) => s.assignmentId == assignment.id)
               .length;
           final examCfg = AssignmentExamConfig.fromAssignment(assignment);
-          final infoParts = <String>[
-            'Điểm tối đa: ${assignment.maxScore}',
-            if (examCfg.hasQuestions) '${examCfg.questions.length} câu hỏi',
-            if (examCfg.durationMinutes != null)
-              'Làm bài: ${examCfg.durationMinutes} phút',
-            'Bài nộp: $subCount',
-            if (examCfg.openAt != null || examCfg.closeAt != null)
-              'Kíp thi: ${examCfg.openAt != null ? formatDateTimeVi(examCfg.openAt) : '...'} → ${examCfg.closeAt != null ? formatDateTimeVi(examCfg.closeAt) : '...'}'
-            else
-              'Hạn: ${formatDateTimeVi(assignment.dueDate)}',
-          ];
+          final scheduleText =
+              (examCfg.openAt != null || examCfg.closeAt != null)
+              ? '${examCfg.openAt != null ? formatDateTimeVi(examCfg.openAt) : '...'} - ${examCfg.closeAt != null ? formatDateTimeVi(examCfg.closeAt) : '...'}'
+              : (assignment.dueDate != null
+                    ? formatDateTimeVi(assignment.dueDate)
+                    : 'Chưa đặt lịch');
           return Card(
             child: ListTile(
-              leading: CircleAvatar(
-                child: Text(assignment.assignmentCode?.toString() ?? '#'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
               ),
+              leading: CircleAvatar(child: Text('${index + 1}')),
               title: Text(
-                '${assignment.codeLabel} • ${assignment.title}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                assignment.title,
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: Text(infoParts.join(' • ')),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildInfoLine('Điểm tối đa:', '${assignment.maxScore}'),
+                    _buildInfoLine(
+                      'Số câu hỏi:',
+                      '${examCfg.questions.length}',
+                    ),
+                    _buildInfoLine(
+                      'Bài nộp:',
+                      '$subCount/$activeStudentCount',
+                    ),
+                    _buildInfoLine('Kíp thi:', scheduleText),
+                  ],
+                ),
+              ),
               trailing: PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'grade') {
@@ -135,7 +177,6 @@ class ClassAnalyticsTab extends StatelessWidget {
     final completionRate = expectedSubs == 0
         ? 0.0
         : (allSubmissions.length / expectedSubs).clamp(0.0, 1.0);
-    final wrongTopics = LearningHubStore.instance.wrongQuestions;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
@@ -183,33 +224,36 @@ class ClassAnalyticsTab extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         Card(
-          color: const Color(0xFFEFF6FF),
+          color: const Color(0xFFEDF6ED),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Gợi ý kiến thức trọng tâm cần ôn',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF1D4ED8),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                if (wrongTopics.isEmpty)
-                  const Text(
-                    'Chưa ghi nhận câu sai tập trung. Tiếp tục theo dõi bài tập lớp.',
-                  )
-                else
-                  ...wrongTopics.take(4).map(
-                    (w) => Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome_outlined,
+                      color: Color(0xFF1B3B2E),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
                       child: Text(
-                        '• ${w.subject} (${w.topic}): ${w.prompt} — độ hiểu bản chất ${w.understandingPercent}%',
+                        'Phân tích lớp học bằng AI',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF1B3B2E),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Khu vực dành cho đội ngũ kỹ sư AI tích hợp tính năng phân tích năng lực lớp học và gợi ý kiến thức trọng tâm.',
+                  style: TextStyle(color: Color(0xFF374151), height: 1.4),
+                ),
               ],
             ),
           ),

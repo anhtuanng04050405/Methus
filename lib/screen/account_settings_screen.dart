@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
@@ -35,6 +36,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
 
   late final ProfilesService _profilesService;
   final _formKey = GlobalKey<FormState>();
+  final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
   late final TextEditingController _nameCtrl;
   bool _isSaving = false;
 
@@ -48,7 +50,17 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _scrollProgress.dispose();
     super.dispose();
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final progress = (notification.metrics.pixels / 80).clamp(0.0, 1.0);
+    if ((progress - _scrollProgress.value).abs() > 0.01) {
+      _scrollProgress.value = progress;
+    }
+    return false;
   }
 
   String _initials(String name) {
@@ -91,20 +103,15 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
 
     return Scaffold(
       backgroundColor: _bgSurface,
-      appBar: AppBar(
-        backgroundColor: _bgSurface,
-        surfaceTintColor: Colors.transparent,
-        title: const Text(
-          'Cài đặt tài khoản',
-          style: TextStyle(
-            color: _textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+      appBar: MethusSubpageAppBar(
+        title: 'Cài đặt tài khoản',
+        scrollProgress: _scrollProgress,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
@@ -288,6 +295,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -309,8 +317,8 @@ class _InfoRow extends StatelessWidget {
             fontSize: 13.5,
           ),
         ),
-        const Spacer(),
-        Flexible(
+        const SizedBox(width: 16),
+        Expanded(
           child: Text(
             value,
             textAlign: TextAlign.right,

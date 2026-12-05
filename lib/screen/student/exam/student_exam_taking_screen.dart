@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
+import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
@@ -37,7 +38,8 @@ class StudentExamTakingScreen extends StatefulWidget {
       _StudentExamTakingScreenState();
 }
 
-class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
+class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
+    with WidgetsBindingObserver {
   late final SubmissionsService _submissionsService;
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
   final Map<String, String> _answers = {};
@@ -53,6 +55,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _submissionsService = widget.submissionsService ?? SubmissionsService();
     _startedAt = DateTime.now();
     _deadline = widget.overrideDurationForTest != null
@@ -70,9 +73,34 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _scrollProgress.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_isSubmitting || _hasSubmitted) return;
+    // Phát hiện học sinh ẩn app, chuyển ứng dụng khác, tắt màn hình hoặc chuyển tab trình duyệt.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _triggerLeftScreenAutoSubmit();
+    }
+  }
+
+  void _triggerLeftScreenAutoSubmit() {
+    if (_isSubmitting || _hasSubmitted) return;
+    if (_isConfirmDialogOpen && mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(false);
+    }
+    unawaited(
+      _submitExam(
+        autoSubmitted: true,
+        submitReason: StudentQuizSubmissionData.reasonLeftScreen,
+      ),
+    );
   }
 
   Future<void> _verifyEligibilityAndStartTimer() async {
@@ -97,13 +125,23 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
       if (!mounted) return;
       if (existing != null) {
         _hasSubmitted = true;
+        final existingQuiz = StudentQuizSubmissionData.tryParse(
+          existing.content,
+        );
+        final isVivaDone = existingQuiz?.vivaCompleted == true;
         await Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(
-            builder: (_) => StudentExamResultScreen(
-              assignment: widget.assignment,
-              examConfig: widget.examConfig,
-              submission: existing,
-            ),
+            builder: (_) => isVivaDone
+                ? StudentExamResultScreen(
+                    assignment: widget.assignment,
+                    examConfig: widget.examConfig,
+                    submission: existing,
+                  )
+                : StudentExamVivaScreen(
+                    assignment: widget.assignment,
+                    submission: existing,
+                    submissionsService: _submissionsService,
+                  ),
           ),
         );
         return;
@@ -187,15 +225,26 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
     _isConfirmDialogOpen = false;
 
     if (confirmed == true && mounted) {
-      await _submitExam(autoSubmitted: false);
+      await _submitExam(
+        autoSubmitted: false,
+        submitReason: StudentQuizSubmissionData.reasonManual,
+      );
     }
   }
 
-  Future<void> _submitExam({required bool autoSubmitted}) async {
+  Future<void> _submitExam({
+    required bool autoSubmitted,
+    String? submitReason,
+  }) async {
     if (_isSubmitting || _hasSubmitted) return;
     _countdownTimer?.cancel();
     setState(() => _isSubmitting = true);
 
+    final effectiveReason =
+        submitReason ??
+        (autoSubmitted
+            ? StudentQuizSubmissionData.reasonTimeout
+            : StudentQuizSubmissionData.reasonManual);
     final questions = widget.examConfig.questions;
     final now = DateTime.now();
     final draft = StudentQuizSubmissionData(answers: _answers);
@@ -203,6 +252,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
     final finalData = StudentQuizSubmissionData(
       answers: Map<String, String>.from(_answers),
       autoSubmitted: autoSubmitted,
+      submitReason: effectiveReason,
       startedAt: _startedAt,
       submittedAt: now,
       autoScore: eval.autoScore,
@@ -230,12 +280,13 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
       _hasSubmitted = true;
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => StudentExamResultScreen(
+          builder: (_) => StudentExamVivaScreen(
             assignment: widget.assignment,
-            examConfig: widget.examConfig,
             submission: saved,
+            submissionsService: _submissionsService,
             justSubmitted: true,
             autoSubmitted: autoSubmitted,
+            submitReason: effectiveReason,
           ),
         ),
       );
@@ -246,33 +297,8 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
     }
   }
 
-  Future<void> _handleBackAttempt() async {
-    if (_isSubmitting || _hasSubmitted) return;
-    final shouldSubmitAndLeave = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Đang trong thời gian làm bài'),
-        content: const Text(
-          'Nếu rời trang làm bài ngay bây giờ, hệ thống sẽ thu bài hiện tại của bạn (vì mỗi học sinh chỉ được làm 1 lần). Bạn muốn nộp bài hay tiếp tục làm?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Tiếp tục làm bài'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFB91C1C),
-            ),
-            child: const Text('Nộp bài & Thoát'),
-          ),
-        ],
-      ),
-    );
-    if (shouldSubmitAndLeave == true && mounted) {
-      await _submitExam(autoSubmitted: false);
-    }
+  void _handleBackAttempt() {
+    _triggerLeftScreenAutoSubmit();
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
@@ -293,14 +319,13 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
       canPop: _hasSubmitted,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          unawaited(_handleBackAttempt());
+          _handleBackAttempt();
         }
       },
       child: Scaffold(
         backgroundColor: MethusSubpageAppBar.bgSurface,
         appBar: MethusSubpageAppBar(
-          title: widget.assignment.codeLabel,
-          subtitle: widget.assignment.title,
+          title: widget.assignment.title,
           scrollProgress: _scrollProgress,
           onBack: _handleBackAttempt,
           trailingWidget: Row(
@@ -401,6 +426,38 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen> {
                       style: const TextStyle(
                         color: MethusSubpageAppBar.textMuted,
                         fontSize: 12.5,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFCD34D)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.shield_outlined,
+                            size: 16,
+                            color: Color(0xFFB45309),
+                          ),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Chế độ giám sát: Thoát màn hình làm bài hoặc chuyển ứng dụng sẽ tự động nộp bài & chấm điểm ngay.',
+                              style: TextStyle(
+                                color: Color(0xFF92400E),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

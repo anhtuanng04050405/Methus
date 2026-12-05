@@ -38,8 +38,8 @@ class ClassModel {
 
   /// Nhãn mã lớp thân thiện, VD: `LOP-001`.
   String get codeLabel => classCode == null
-      ? 'LOP'
-      : 'LOP-${classCode.toString().padLeft(3, '0')}';
+      ? 'Không có mã lớp'
+      : '${classCode.toString()}';
 
   String get statusLabel => switch (status) {
     'completed' => 'Đã kết thúc',

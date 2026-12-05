@@ -257,22 +257,59 @@ class StudentQuizSubmissionData {
     required this.answers,
     this.note = '',
     this.autoSubmitted = false,
+    this.submitReason,
     this.startedAt,
     this.submittedAt,
     this.autoScore,
+    this.vivaCompleted = false,
+    this.vivaScore,
   });
 
   static const String _envelopeKey = '_methusQuizSubV1';
+
+  /// Lý do nộp bài: `'manual'`, `'timeout'`, hoặc `'left_screen'`.
+  static const String reasonManual = 'manual';
+  static const String reasonTimeout = 'timeout';
+  static const String reasonLeftScreen = 'left_screen';
 
   /// Map từ số thứ tự câu hỏi (`'1'`, `'2'`...) sang nhãn đáp án đã chọn (`'A'`, `'B'`...).
   final Map<String, String> answers;
   final String note;
   final bool autoSubmitted;
+  final String? submitReason;
   final DateTime? startedAt;
   final DateTime? submittedAt;
   final double? autoScore;
+  final bool vivaCompleted;
+  final double? vivaScore;
+
+  bool get leftScreenAutoSubmit => submitReason == reasonLeftScreen;
 
   String? selectedFor(int questionNumber) => answers['$questionNumber'];
+
+  StudentQuizSubmissionData copyWith({
+    Map<String, String>? answers,
+    String? note,
+    bool? autoSubmitted,
+    String? submitReason,
+    DateTime? startedAt,
+    DateTime? submittedAt,
+    double? autoScore,
+    bool? vivaCompleted,
+    double? vivaScore,
+  }) {
+    return StudentQuizSubmissionData(
+      answers: answers ?? this.answers,
+      note: note ?? this.note,
+      autoSubmitted: autoSubmitted ?? this.autoSubmitted,
+      submitReason: submitReason ?? this.submitReason,
+      startedAt: startedAt ?? this.startedAt,
+      submittedAt: submittedAt ?? this.submittedAt,
+      autoScore: autoScore ?? this.autoScore,
+      vivaCompleted: vivaCompleted ?? this.vivaCompleted,
+      vivaScore: vivaScore ?? this.vivaScore,
+    );
+  }
 
   String encodeContent() {
     return jsonEncode({
@@ -280,10 +317,14 @@ class StudentQuizSubmissionData {
       'answers': answers,
       if (note.trim().isNotEmpty) 'note': note.trim(),
       if (autoSubmitted) 'autoSubmitted': true,
+      if (submitReason != null && submitReason!.trim().isNotEmpty)
+        'submitReason': submitReason,
       if (startedAt != null) 'startedAt': startedAt!.toUtc().toIso8601String(),
       if (submittedAt != null)
         'submittedAt': submittedAt!.toUtc().toIso8601String(),
       if (autoScore != null) 'autoScore': autoScore,
+      if (vivaCompleted) 'vivaCompleted': true,
+      if (vivaScore != null) 'vivaScore': vivaScore,
     });
   }
 
@@ -308,6 +349,7 @@ class StudentQuizSubmissionData {
         answers: answers,
         note: decoded['note']?.toString() ?? '',
         autoSubmitted: decoded['autoSubmitted'] == true,
+        submitReason: decoded['submitReason']?.toString(),
         startedAt: decoded['startedAt'] == null
             ? null
             : DateTime.tryParse(decoded['startedAt'].toString())?.toLocal(),
@@ -315,6 +357,8 @@ class StudentQuizSubmissionData {
             ? null
             : DateTime.tryParse(decoded['submittedAt'].toString())?.toLocal(),
         autoScore: (decoded['autoScore'] as num?)?.toDouble(),
+        vivaCompleted: decoded['vivaCompleted'] == true,
+        vivaScore: (decoded['vivaScore'] as num?)?.toDouble(),
       );
     } catch (_) {
       return null;

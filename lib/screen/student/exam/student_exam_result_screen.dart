@@ -15,6 +15,7 @@ class StudentExamResultScreen extends StatefulWidget {
     required this.submission,
     this.justSubmitted = false,
     this.autoSubmitted = false,
+    this.submitReason,
   });
 
   final AssignmentModel assignment;
@@ -22,6 +23,7 @@ class StudentExamResultScreen extends StatefulWidget {
   final SubmissionModel submission;
   final bool justSubmitted;
   final bool autoSubmitted;
+  final String? submitReason;
 
   @override
   State<StudentExamResultScreen> createState() =>
@@ -62,12 +64,16 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
     );
     final wasAutoSubmitted =
         widget.autoSubmitted || (quizData?.autoSubmitted ?? false);
+    final effectiveReason =
+        widget.submitReason ?? quizData?.submitReason;
+    final wasLeftScreen =
+        effectiveReason == StudentQuizSubmissionData.reasonLeftScreen;
 
     return Scaffold(
       backgroundColor: MethusSubpageAppBar.bgSurface,
       appBar: MethusSubpageAppBar(
         title: 'Kết quả kíp thi',
-        subtitle: '${widget.assignment.codeLabel} • ${widget.assignment.title}',
+        subtitle: widget.assignment.title,
         scrollProgress: _scrollProgress,
       ),
       body: NotificationListener<ScrollNotification>(
@@ -80,36 +86,48 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
                 margin: const EdgeInsets.only(bottom: 14),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: wasAutoSubmitted
-                      ? const Color(0xFFFEF3C7)
-                      : const Color(0xFFDCFCE7),
+                  color: wasLeftScreen
+                      ? const Color(0xFFFEE2E2)
+                      : (wasAutoSubmitted
+                            ? const Color(0xFFFEF3C7)
+                            : const Color(0xFFDCFCE7)),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                    color: wasAutoSubmitted
-                        ? const Color(0xFFFCD34D)
-                        : const Color(0xFF86EFAC),
+                    color: wasLeftScreen
+                        ? const Color(0xFFFCA5A5)
+                        : (wasAutoSubmitted
+                              ? const Color(0xFFFCD34D)
+                              : const Color(0xFF86EFAC)),
                   ),
                 ),
                 child: Row(
                   children: [
                     Icon(
-                      wasAutoSubmitted
-                          ? Icons.timer_off_outlined
-                          : Icons.check_circle_outline_rounded,
-                      color: wasAutoSubmitted
-                          ? const Color(0xFFB45309)
-                          : const Color(0xFF15803D),
+                      wasLeftScreen
+                          ? Icons.warning_amber_rounded
+                          : (wasAutoSubmitted
+                                ? Icons.timer_off_outlined
+                                : Icons.check_circle_outline_rounded),
+                      color: wasLeftScreen
+                          ? const Color(0xFFB91C1C)
+                          : (wasAutoSubmitted
+                                ? const Color(0xFFB45309)
+                                : const Color(0xFF15803D)),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        wasAutoSubmitted
-                            ? 'Đã hết thời gian làm bài — hệ thống đã tự động thu bài và chấm điểm.'
-                            : 'Đã nộp bài thành công! Hệ thống đã chấm điểm tự động cho bài làm của bạn.',
+                        wasLeftScreen
+                            ? 'Phát hiện thoát màn hình làm bài — hệ thống đã tự động nộp bài và chấm điểm.'
+                            : (wasAutoSubmitted
+                                  ? 'Đã hết thời gian làm bài — hệ thống đã tự động thu bài và chấm điểm.'
+                                  : 'Đã nộp bài thành công! Hệ thống đã chấm điểm tự động cho bài làm của bạn.'),
                         style: TextStyle(
-                          color: wasAutoSubmitted
-                              ? const Color(0xFF92400E)
-                              : const Color(0xFF14532D),
+                          color: wasLeftScreen
+                              ? const Color(0xFF991B1B)
+                              : (wasAutoSubmitted
+                                    ? const Color(0xFF92400E)
+                                    : const Color(0xFF14532D)),
                           fontWeight: FontWeight.w600,
                           fontSize: 13.5,
                         ),
@@ -176,7 +194,7 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
                   const SizedBox(height: 10),
                   Text(
                     'Thời gian nộp: ${formatDateTimeVi(sub.submittedAt)}'
-                    '${wasAutoSubmitted ? ' • Tự động thu bài' : ''}',
+                    '${wasLeftScreen ? ' • Tự nộp do thoát màn hình' : (wasAutoSubmitted ? ' • Tự động thu bài' : '')}',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: MethusSubpageAppBar.textMuted,

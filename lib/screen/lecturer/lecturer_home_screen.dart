@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:demo_app/screen/account_settings_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_class_detail_screen.dart';
-import 'package:demo_app/screen/lecturer/lecturer_exam_bank_screen.dart';
-import 'package:demo_app/screen/lecturer/lecturer_qa_moderation_screen.dart';
 import 'package:demo_app/screen/lecturer/widgets/lecturer_home_dialogs.dart';
 import 'package:demo_app/screen/methus_floating_nav_bar.dart';
 import 'package:demo_app/screen/methus_user_app_bar.dart';
@@ -334,8 +332,8 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
       bottomNavigationBar: MethusFloatingNavBar(
         selectedIndex: _navIndex,
         onDestinationSelected: (idx) {
-          // Mục "Cài đặt" (index 4) mở màn hình Cài đặt tài khoản thay vì đổi tab.
-          if (idx == 4) {
+          // Mục "Cài đặt" (index 2) mở màn hình Cài đặt tài khoản thay vì đổi tab.
+          if (idx == 2) {
             _openSettings();
             return;
           }
@@ -352,16 +350,6 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
             icon: Icons.class_outlined,
             selectedIcon: Icons.class_,
             label: 'Lớp học',
-          ),
-          MethusNavItem(
-            icon: Icons.library_books_outlined,
-            selectedIcon: Icons.library_books,
-            label: 'Kho đề',
-          ),
-          MethusNavItem(
-            icon: Icons.forum_outlined,
-            selectedIcon: Icons.forum,
-            label: 'Hỏi đáp',
           ),
           MethusNavItem(
             icon: Icons.settings_outlined,
@@ -404,13 +392,7 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
                   ? const Center(child: CircularProgressIndicator())
                   : switch (_navIndex) {
                       0 => _buildDashboardTab(theme),
-                      1 => _buildClassesTab(theme),
-                      2 => LecturerExamBankView(
-                        classes: _classes,
-                        assignmentsService: _assignmentsService,
-                        onAssignmentCreated: _loadData,
-                      ),
-                      _ => const LecturerQaModerationView(),
+                      _ => _buildClassesTab(theme),
                     },
             ),
           ],
