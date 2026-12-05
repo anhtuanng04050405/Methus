@@ -67,6 +67,46 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
 
   bool _isConfigSectionExpanded = false;
   bool _isQuestionListExpanded = false;
+  bool _isReimportExpanded = false;
+
+  Future<void> _confirmReimportDocx(int currentQuestionCount) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        icon: const Icon(
+          Icons.warning_amber_rounded,
+          color: Color(0xFFDC2626),
+          size: 32,
+        ),
+        title: const Text(
+          'Cảnh báo nhập lại đề trắc nghiệm',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+        ),
+        content: Text(
+          'Thao tác Nhập lại đề trắc nghiệm từ file Word sẽ xoá toàn bộ $currentQuestionCount câu hỏi hiện có trong ngân hàng của kíp thi này và thay thế bằng danh sách câu hỏi từ file Word mới.\n\nBạn có chắc chắn muốn tiếp tục không?',
+          style: const TextStyle(height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Huỷ'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Xác nhận nhập lại'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      setState(() => _isReimportExpanded = false);
+      widget.onImportDocx();
+    }
+  }
 
   ({String label, Color bg, Color fg}) _scheduleStatusBadge() {
     final now = DateTime.now();
@@ -303,182 +343,371 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: Material(
-                          color: const Color(0xFFEDF6ED),
-                          borderRadius: BorderRadius.circular(14),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: widget.isImportingDocx
-                                ? null
-                                : widget.onImportDocx,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: questions.isEmpty
+                          ? Material(
+                              color: const Color(0xFFEDF6ED),
+                              borderRadius: BorderRadius.circular(14),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: widget.isImportingDocx
+                                    ? null
+                                    : widget.onImportDocx,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 12,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: const Color(0xFFB7D8BA),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: MethusSubpageAppBar.forestGreen,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: widget.isImportingDocx
+                                            ? const SizedBox(
+                                                width: 18,
+                                                height: 18,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                              )
+                                            : const Icon(
+                                                Icons.upload_file_rounded,
+                                                color: Colors.white,
+                                                size: 20,
+                                              ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              'Nhập đề trắc nghiệm từ file Word',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: MethusSubpageAppBar
+                                                    .forestGreen,
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.25,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              widget.isImportingDocx
+                                                  ? 'Đang đọc câu hỏi...'
+                                                  : 'Chọn file Word (.docx)',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: MethusSubpageAppBar
+                                                    .textMuted,
+                                                fontSize: 11.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
+                            )
+                          : Container(
                               decoration: BoxDecoration(
+                                color: const Color(0xFFEDF6ED),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              foregroundDecoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: const Color(0xFFB7D8BA),
                                 ),
                               ),
-                              child: Row(
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Container(
-                                    width: 38,
-                                    height: 38,
-                                    decoration: BoxDecoration(
-                                      color: MethusSubpageAppBar.forestGreen,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: widget.isImportingDocx
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.white,
-                                            ),
-                                          )
-                                        : const Icon(
-                                            Icons.upload_file_rounded,
-                                            color: Colors.white,
-                                            size: 20,
-                                          ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
+                                  IntrinsicHeight(
+                                    child: Row(
                                       crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                          CrossAxisAlignment.stretch,
                                       children: [
-                                        const Text(
-                                          'Nhập đề trắc nghiệm từ file Word',
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color:
-                                                MethusSubpageAppBar.forestGreen,
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w700,
-                                            height: 1.25,
+                                        Expanded(
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                              'appendDocxButton',
+                                            ),
+                                            onTap: widget.isImportingDocx
+                                                ? null
+                                                : widget.onAppendDocx,
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 12,
+                                                  ),
+                                              child: Row(
+                                                children: [
+                                                  Container(
+                                                    width: 38,
+                                                    height: 38,
+                                                    decoration: BoxDecoration(
+                                                      color: MethusSubpageAppBar
+                                                          .forestGreen,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            10,
+                                                          ),
+                                                    ),
+                                                    alignment: Alignment.center,
+                                                    child: widget.isImportingDocx
+                                                        ? const SizedBox(
+                                                            width: 18,
+                                                            height: 18,
+                                                            child:
+                                                                CircularProgressIndicator(
+                                                                  strokeWidth:
+                                                                      2,
+                                                                  color: Colors
+                                                                      .white,
+                                                                ),
+                                                          )
+                                                        : const Icon(
+                                                            Icons
+                                                                .playlist_add_rounded,
+                                                            color: Colors.white,
+                                                            size: 20,
+                                                          ),
+                                                  ),
+                                                  const SizedBox(width: 10),
+                                                  Expanded(
+                                                    child: Column(
+                                                      mainAxisAlignment:
+                                                          MainAxisAlignment
+                                                              .center,
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        const Text(
+                                                          'Thêm câu hỏi từ file Word',
+                                                          maxLines: 2,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            color:
+                                                                MethusSubpageAppBar
+                                                                    .forestGreen,
+                                                            fontSize: 13.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            height: 1.25,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 3,
+                                                        ),
+                                                        Text(
+                                                          widget.isImportingDocx
+                                                              ? 'Đang đọc câu hỏi...'
+                                                              : (widget.examConfig
+                                                                            .sourceFileName !=
+                                                                        null
+                                                                    ? 'Đã tải: ${widget.examConfig.sourceFileName}'
+                                                                    : 'Chọn file Word (.docx)'),
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              const TextStyle(
+                                                                color:
+                                                                    MethusSubpageAppBar
+                                                                        .textMuted,
+                                                                fontSize: 11.5,
+                                                              ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          widget.isImportingDocx
-                                              ? 'Đang đọc câu hỏi...'
-                                              : (widget.examConfig
-                                                            .sourceFileName !=
-                                                        null
-                                                    ? 'Đã tải: ${widget.examConfig.sourceFileName}'
-                                                    : 'Chọn file Word (.docx)'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color:
-                                                MethusSubpageAppBar.textMuted,
-                                            fontSize: 11.5,
+                                        Container(
+                                          width: 1,
+                                          color: const Color(0xFFB7D8BA),
+                                        ),
+                                        InkWell(
+                                          key: const ValueKey(
+                                            'toggleReimportOptionsButton',
+                                          ),
+                                          onTap: widget.isImportingDocx
+                                              ? null
+                                              : () => setState(
+                                                  () => _isReimportExpanded =
+                                                      !_isReimportExpanded,
+                                                ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                            ),
+                                            child: Icon(
+                                              _isReimportExpanded
+                                                  ? Icons
+                                                        .keyboard_arrow_up_rounded
+                                                  : Icons
+                                                        .keyboard_arrow_down_rounded,
+                                              color: MethusSubpageAppBar
+                                                  .forestGreen,
+                                              size: 22,
+                                            ),
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
+                                  if (_isReimportExpanded) ...[
+                                    const Divider(
+                                      height: 1,
+                                      color: Color(0xFFB7D8BA),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.all(8),
+                                      child: InkWell(
+                                        key: const ValueKey(
+                                          'reimportDocxOptionButton',
+                                        ),
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: widget.isImportingDocx
+                                            ? null
+                                            : () => _confirmReimportDocx(
+                                                questions.length,
+                                              ),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 9,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFEF2F2),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            border: Border.all(
+                                              color: const Color(0xFFFECACA),
+                                            ),
+                                          ),
+                                          child: const Row(
+                                            children: [
+                                              Icon(
+                                                Icons.restart_alt_rounded,
+                                                size: 18,
+                                                color: Color(0xFFB91C1C),
+                                              ),
+                                              SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  'Nhập lại đề trắc nghiệm từ file Word',
+                                                  style: TextStyle(
+                                                    color: Color(0xFFB91C1C),
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Material(
-                        color: const Color(0xFFF7F9F7),
+                    ),
+                    const SizedBox(width: 10),
+                    Material(
+                      color: const Color(0xFFF7F9F7),
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: widget.isDownloadingTemplate
-                              ? null
-                              : widget.onDownloadTemplate,
-                          child: Container(
-                            constraints: const BoxConstraints(minWidth: 96),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
+                        onTap: widget.isDownloadingTemplate
+                            ? null
+                            : widget.onDownloadTemplate,
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minWidth: 96,
+                            minHeight: 64,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: MethusSubpageAppBar.cardBorder,
                             ),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: MethusSubpageAppBar.cardBorder,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (widget.isDownloadingTemplate)
-                                  const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: MethusSubpageAppBar.forestGreen,
-                                    ),
-                                  )
-                                else
-                                  const Icon(
-                                    Icons.download_rounded,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.isDownloadingTemplate)
+                                const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
                                     color: MethusSubpageAppBar.forestGreen,
-                                    size: 20,
                                   ),
-                                const SizedBox(height: 4),
-                                const Text(
-                                  'Tải file mẫu',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: MethusSubpageAppBar.forestGreen,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                )
+                              else
+                                const Icon(
+                                  Icons.download_rounded,
+                                  color: MethusSubpageAppBar.forestGreen,
+                                  size: 20,
                                 ),
-                              ],
-                            ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Tải file mẫu',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: MethusSubpageAppBar.forestGreen,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 44,
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('appendDocxButton'),
-                    onPressed: widget.isImportingDocx
-                        ? null
-                        : widget.onAppendDocx,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: MethusSubpageAppBar.forestGreen,
-                      side: const BorderSide(
-                        color: MethusSubpageAppBar.cardBorder,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
                     ),
-                    icon: const Icon(Icons.playlist_add_rounded, size: 20),
-                    label: const Text(
-                      'Thêm câu hỏi từ file Word',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
+                  ],
                 ),
 
                 const Padding(
@@ -549,13 +778,13 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
     final totalPool = questions.length;
     final rawScText = widget.singleChoiceCountController.text.trim();
     final rawTfText = widget.trueFalseCountController.text.trim();
-    final bothEmpty = rawScText.isEmpty && rawTfText.isEmpty;
+    final hasFilledCounts = rawScText.isNotEmpty && rawTfText.isNotEmpty;
 
-    final draftSc = bothEmpty
-        ? scPool
+    final draftSc = rawScText.isEmpty
+        ? 0
         : (int.tryParse(rawScText) ?? 0).clamp(0, scPool);
-    final draftTf = bothEmpty
-        ? tfPool
+    final draftTf = rawTfText.isEmpty
+        ? 0
         : (int.tryParse(rawTfText) ?? 0).clamp(0, tfPool);
     final draftTotal = draftSc + draftTf;
 
@@ -566,12 +795,12 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
     final hasUnsavedAny =
         hasUnsavedSchedule ||
         widget.shuffleQuestionsDraft != widget.examConfig.shuffleQuestions ||
-        (!bothEmpty &&
+        (hasFilledCounts &&
             (draftSc != savedDist.singleChoice ||
                 draftTf != savedDist.trueFalse)) ||
-        (bothEmpty && hasSavedExplicit);
+        (!hasFilledCounts && hasSavedExplicit);
 
-    final scorePerQuestion = draftTotal > 0
+    final scorePerQuestion = hasFilledCounts && draftTotal >= 1
         ? (widget.maxScore / draftTotal).toStringAsFixed(2)
         : null;
 
@@ -623,9 +852,9 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Số câu hỏi trắc nghiệm',
-          style: TextStyle(
+        Text(
+          totalPool > 0 ? 'Số câu hỏi trắc nghiệm *' : 'Số câu hỏi trắc nghiệm',
+          style: const TextStyle(
             color: MethusSubpageAppBar.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w700,
@@ -639,7 +868,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
-            hintText: 'Mặc định không chọn câu hỏi nào',
+            hintText: 'Bắt buộc nhập (VD: 10)',
             helperText: totalPool > 0 ? 'Ngân hàng hiện có: $scPool câu' : null,
             prefixIcon: const Icon(Icons.radio_button_checked_rounded, size: 19),
             suffixText: 'câu',
@@ -661,9 +890,9 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Số câu Đúng/Sai',
-          style: TextStyle(
+        Text(
+          totalPool > 0 ? 'Số câu Đúng/Sai *' : 'Số câu Đúng/Sai',
+          style: const TextStyle(
             color: MethusSubpageAppBar.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w700,
@@ -677,7 +906,7 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: InputDecoration(
-            hintText: 'Mặc định không chọn câu hỏi nào',
+            hintText: 'Bắt buộc nhập (VD: 0)',
             helperText: totalPool > 0 ? 'Ngân hàng hiện có: $tfPool câu' : null,
             prefixIcon: const Icon(Icons.rule_rounded, size: 19),
             suffixText: 'câu',
@@ -703,33 +932,48 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFEDF6ED),
+              color: hasFilledCounts && draftTotal >= 1
+                  ? const Color(0xFFEDF6ED)
+                  : const Color(0xFFFFFBEB),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFB7D8BA)),
+              border: Border.all(
+                color: hasFilledCounts && draftTotal >= 1
+                    ? const Color(0xFFB7D8BA)
+                    : const Color(0xFFFDE68A),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Cơ cấu 1 đề: $draftTotal câu ($draftSc Trắc nghiệm • $draftTf Đúng / Sai)',
-                  style: const TextStyle(
-                    color: MethusSubpageAppBar.forestGreen,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (scorePerQuestion != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    'Điểm chia đều: $scorePerQuestion điểm/câu (Đúng / Sai chỉ được điểm khi đúng hết).',
-                    style: const TextStyle(
-                      color: MethusSubpageAppBar.textMuted,
-                      fontSize: 12,
+            child: hasFilledCounts && draftTotal >= 1
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Cơ cấu 1 đề: $draftTotal câu ($draftSc Trắc nghiệm • $draftTf Đúng / Sai)',
+                        style: const TextStyle(
+                          color: MethusSubpageAppBar.forestGreen,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (scorePerQuestion != null) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          'Điểm chia đều: $scorePerQuestion điểm/câu (Đúng / Sai chỉ được điểm khi đúng hết).',
+                          style: const TextStyle(
+                            color: MethusSubpageAppBar.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
+                : const Text(
+                    'Vui lòng nhập đầy đủ số câu hỏi trắc nghiệm và số câu Đúng/Sai (tổng số câu mỗi kíp thi phải ≥ 1).',
+                    style: TextStyle(
+                      color: Color(0xFF92400E),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
-              ],
-            ),
           ),
         ],
         const SizedBox(height: 14),

@@ -175,14 +175,29 @@ class _LecturerAssignmentDetailScreenState
   _parseExamDistributionDraft(List<ExamQuestion> questions) {
     final rawSc = _singleChoiceCountCtrl.text.trim();
     final rawTf = _trueFalseCountCtrl.text.trim();
-    if (rawSc.isEmpty && rawTf.isEmpty) {
+    if (questions.isEmpty) {
       return (questionsPerExam: null, trueFalseCount: null, error: null);
     }
 
     final scPool = questions.where((q) => !q.isTrueFalse).length;
     final tfPool = questions.where((q) => q.isTrueFalse).length;
 
-    final parsedSc = rawSc.isEmpty ? 0 : int.tryParse(rawSc);
+    if (rawSc.isEmpty) {
+      return (
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error: 'Vui lòng nhập số câu hỏi trắc nghiệm (nhập 0 nếu không dùng).',
+      );
+    }
+    if (rawTf.isEmpty) {
+      return (
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error: 'Vui lòng nhập số câu Đúng / Sai (nhập 0 nếu không dùng).',
+      );
+    }
+
+    final parsedSc = int.tryParse(rawSc);
     if (parsedSc == null || parsedSc < 0) {
       return (
         questionsPerExam: null,
@@ -190,7 +205,7 @@ class _LecturerAssignmentDetailScreenState
         error: 'Số câu hỏi trắc nghiệm phải là số nguyên không âm.',
       );
     }
-    if (questions.isNotEmpty && parsedSc > scPool) {
+    if (parsedSc > scPool) {
       return (
         questionsPerExam: null,
         trueFalseCount: null,
@@ -199,7 +214,7 @@ class _LecturerAssignmentDetailScreenState
       );
     }
 
-    final parsedTf = rawTf.isEmpty ? 0 : int.tryParse(rawTf);
+    final parsedTf = int.tryParse(rawTf);
     if (parsedTf == null || parsedTf < 0) {
       return (
         questionsPerExam: null,
@@ -207,7 +222,7 @@ class _LecturerAssignmentDetailScreenState
         error: 'Số câu Đúng / Sai phải là số nguyên không âm.',
       );
     }
-    if (questions.isNotEmpty && parsedTf > tfPool) {
+    if (parsedTf > tfPool) {
       return (
         questionsPerExam: null,
         trueFalseCount: null,
@@ -217,11 +232,11 @@ class _LecturerAssignmentDetailScreenState
     }
 
     final total = parsedSc + parsedTf;
-    if (total <= 0) {
+    if (total < 1) {
       return (
         questionsPerExam: null,
         trueFalseCount: null,
-        error: 'Tổng số câu hỏi trong 1 đề phải lớn hơn 0.',
+        error: 'Tổng số câu hỏi cho mỗi kíp thi phải lớn hơn hoặc bằng 1.',
       );
     }
 
