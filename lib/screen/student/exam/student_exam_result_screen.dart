@@ -1,7 +1,7 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/screen/student/exam/exam_question_review_card.dart';
-import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
-import 'package:demo_app/screen/student/exam/viva_review_widgets.dart';
+import 'package:demo_app/screen/student/exam/interview_review_widgets.dart';
+import 'package:demo_app/screen/student/exam/student_interview_review_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
@@ -226,7 +226,7 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
                       ),
                     ),
                   ],
-                  if (quizData?.vivaCompleted == true) ...[
+                  if (quizData?.interviewCompleted == true) ...[
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
@@ -234,7 +234,7 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
                         onPressed: () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => StudentVivaReviewScreen(
+                              builder: (_) => StudentInterviewReviewScreen(
                                 assignment: widget.assignment,
                                 submission: sub,
                               ),
@@ -257,7 +257,7 @@ class _StudentExamResultScreenState extends State<StudentExamResultScreen> {
             ),
             const SizedBox(height: 14),
             AiEvaluationCard(
-              aiSummary: quizData?.vivaAiSummary,
+              aiSummary: quizData?.interviewAiSummary,
               description:
                   'Đang phát triển — Đánh giá của AI về bài làm và mức độ hiểu bài của bạn đang được phát triển.',
             ),

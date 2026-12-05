@@ -1,7 +1,7 @@
 /// Một câu hỏi và phần trả lời trong phiên vấn đáp AI của học sinh
-/// (tương ứng một dòng trong bảng `public.viva_answers`).
-class VivaQuestionRecord {
-  const VivaQuestionRecord({
+/// (tương ứng một dòng trong bảng `public.interview_answers`).
+class InterviewQuestionRecord {
+  const InterviewQuestionRecord({
     this.id,
     this.submissionId,
     required this.number,
@@ -23,7 +23,7 @@ class VivaQuestionRecord {
   final String? aiFeedback;
   final String? lecturerFeedback;
 
-  VivaQuestionRecord copyWith({
+  InterviewQuestionRecord copyWith({
     String? id,
     String? submissionId,
     int? number,
@@ -35,7 +35,7 @@ class VivaQuestionRecord {
     String? aiFeedback,
     String? lecturerFeedback,
   }) {
-    return VivaQuestionRecord(
+    return InterviewQuestionRecord(
       id: id ?? this.id,
       submissionId: submissionId ?? this.submissionId,
       number: number ?? this.number,
@@ -64,9 +64,9 @@ class VivaQuestionRecord {
       'lecturerFeedback': lecturerFeedback!.trim(),
   };
 
-  factory VivaQuestionRecord.fromMap(Map<String, dynamic> map) {
+  factory InterviewQuestionRecord.fromMap(Map<String, dynamic> map) {
     final rawNum = map['number'] ?? map['question_number'];
-    return VivaQuestionRecord(
+    return InterviewQuestionRecord(
       id: map['id']?.toString(),
       submissionId: (map['submissionId'] ?? map['submission_id'])?.toString(),
       number: (rawNum as num?)?.toInt() ?? 1,

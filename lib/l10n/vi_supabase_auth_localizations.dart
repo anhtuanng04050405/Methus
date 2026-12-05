@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:supabase_auth_ui/supabase_auth_ui.dart';
 
-/// Vietnamese localizations for [SupabaseAuthUILocalizations].
 class ViSupabaseAuthLocalizations extends SupabaseAuthUILocalizations {
   ViSupabaseAuthLocalizations([super.locale = 'vi']);
 

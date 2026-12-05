@@ -1,13 +1,13 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
-import 'package:demo_app/screen/student/exam/viva_review_widgets.dart';
+import 'package:demo_app/screen/student/exam/interview_review_widgets.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
 import 'package:flutter/material.dart';
 
 /// Màn hình xem lại phần vấn đáp AI và đánh giá của AI cho một bài thi đã hoàn thành.
-class StudentVivaReviewScreen extends StatefulWidget {
-  const StudentVivaReviewScreen({
+class StudentInterviewReviewScreen extends StatefulWidget {
+  const StudentInterviewReviewScreen({
     super.key,
     required this.assignment,
     required this.submission,
@@ -17,11 +17,12 @@ class StudentVivaReviewScreen extends StatefulWidget {
   final SubmissionModel submission;
 
   @override
-  State<StudentVivaReviewScreen> createState() =>
-      _StudentVivaReviewScreenState();
+  State<StudentInterviewReviewScreen> createState() =>
+      _StudentInterviewReviewScreenState();
 }
 
-class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
+class _StudentInterviewReviewScreenState
+    extends State<StudentInterviewReviewScreen> {
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
 
   @override
@@ -44,9 +45,10 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
     final quizData = StudentQuizSubmissionData.resolveFromSubmission(
       widget.submission,
     );
-    final vivaScore = quizData?.vivaScore;
-    final vivaRecords = quizData?.vivaRecords ?? const <VivaQuestionRecord>[];
-    final wrongCount = quizData?.wrongVivaRecords.length ?? 0;
+    final interviewScore = quizData?.interviewScore;
+    final interviewRecords =
+        quizData?.interviewRecords ?? const <InterviewQuestionRecord>[];
+    final wrongCount = quizData?.wrongInterviewRecords.length ?? 0;
 
     return Scaffold(
       backgroundColor: MethusSubpageAppBar.bgSurface,
@@ -79,8 +81,8 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    vivaScore != null
-                        ? '$vivaScore / ${widget.assignment.maxScore}'
+                    interviewScore != null
+                        ? '$interviewScore / ${widget.assignment.maxScore}'
                         : 'Chờ AI chấm',
                     style: const TextStyle(
                       color: MethusSubpageAppBar.forestGreen,
@@ -123,7 +125,7 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
                           ],
                         ),
                       ),
-                      if (vivaRecords.isNotEmpty)
+                      if (interviewRecords.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -137,8 +139,8 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
                           ),
                           child: Text(
                             wrongCount > 0
-                                ? 'Sai $wrongCount/${vivaRecords.length} câu vấn đáp'
-                                : 'Đúng ${vivaRecords.length}/${vivaRecords.length} câu vấn đáp',
+                                ? 'Sai $wrongCount/${interviewRecords.length} câu vấn đáp'
+                                : 'Đúng ${interviewRecords.length}/${interviewRecords.length} câu vấn đáp',
                             style: TextStyle(
                               color: wrongCount > 0
                                   ? const Color(0xFFB91C1C)
@@ -155,7 +157,7 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
             ),
             const SizedBox(height: 14),
             AiEvaluationCard(
-              aiSummary: quizData?.vivaAiSummary,
+              aiSummary: quizData?.interviewAiSummary,
               description:
                   'Đang phát triển — Đánh giá tổng quan của AI về phần vấn đáp sẽ hiển thị tại đây sau khi kỹ sư AI tích hợp.',
             ),
@@ -169,7 +171,7 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            if (vivaRecords.isEmpty)
+            if (interviewRecords.isEmpty)
               Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -218,8 +220,8 @@ class _StudentVivaReviewScreenState extends State<StudentVivaReviewScreen> {
                 ),
               )
             else
-              for (final record in vivaRecords)
-                VivaQuestionReviewCard(record: record),
+              for (final record in interviewRecords)
+                InterviewQuestionReviewCard(record: record),
           ],
         ),
       ),

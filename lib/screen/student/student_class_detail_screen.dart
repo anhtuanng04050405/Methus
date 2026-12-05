@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
+import 'package:demo_app/screen/student/exam/student_exam_interview_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
-import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
-import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
+import 'package:demo_app/screen/student/exam/student_interview_review_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
@@ -96,13 +96,13 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     }
   }
 
-  Future<void> _openVivaScreen(
+  Future<void> _openInterviewScreen(
     AssignmentModel assignment,
     SubmissionModel sub,
   ) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => StudentExamVivaScreen(
+        builder: (_) => StudentExamInterviewScreen(
           assignment: assignment,
           submission: sub,
           submissionsService: _submissionsService,
@@ -132,14 +132,14 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     );
   }
 
-  void _openVivaReviewScreen(
+  void _openInterviewReviewScreen(
     AssignmentModel assignment,
     SubmissionModel sub,
   ) {
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => StudentVivaReviewScreen(
+          builder: (_) => StudentInterviewReviewScreen(
             assignment: assignment,
             submission: sub,
           ),
@@ -155,10 +155,10 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     final existing = _submissionsByAssignment[assignment.id];
     if (existing != null) {
       final quiz = StudentQuizSubmissionData.resolveFromSubmission(existing);
-      if (quiz?.vivaCompleted == true) {
+      if (quiz?.interviewCompleted == true) {
         _openResultScreen(assignment, config, existing);
       } else {
-        await _openVivaScreen(assignment, existing);
+        await _openInterviewScreen(assignment, existing);
       }
       return;
     }
@@ -271,7 +271,7 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     final quizData = sub == null
         ? null
         : StudentQuizSubmissionData.resolveFromSubmission(sub);
-    final vivaCompleted = quizData?.vivaCompleted == true;
+    final interviewCompleted = quizData?.interviewCompleted == true;
 
     final now = DateTime.now();
     final windowStatus = config.windowStatusAt(now);
@@ -293,7 +293,7 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     if (sub == null) {
       statusText = 'Chưa tham gia làm bài';
       statusColor = MethusSubpageAppBar.textMuted;
-    } else if (!vivaCompleted) {
+    } else if (!interviewCompleted) {
       statusText = 'Chưa làm xong vấn đáp';
       statusColor = const Color(0xFFB45309);
     } else {
@@ -306,7 +306,7 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     if (sub == null) {
       yourScoreText = 'Chưa có';
       yourScoreColor = MethusSubpageAppBar.textMuted;
-    } else if (!vivaCompleted) {
+    } else if (!interviewCompleted) {
       yourScoreText = 'Bạn chỉ có thể xem khi làm xong vấn đáp';
       yourScoreColor = const Color(0xFFB45309);
     } else {
@@ -316,17 +316,18 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
       yourScoreColor = const Color(0xFF15803D);
     }
 
-    final String vivaScoreText;
-    final Color vivaScoreColor;
-    if (sub == null || !vivaCompleted) {
-      vivaScoreText = 'Bạn chưa làm vấn đáp';
-      vivaScoreColor = MethusSubpageAppBar.textMuted;
-    } else if (quizData?.vivaScore != null) {
-      vivaScoreText = '${quizData!.vivaScore}/${assignment.maxScore}';
-      vivaScoreColor = const Color(0xFF15803D);
+    final String interviewScoreText;
+    final Color interviewScoreColor;
+    if (sub == null || !interviewCompleted) {
+      interviewScoreText = 'Bạn chưa làm vấn đáp';
+      interviewScoreColor = MethusSubpageAppBar.textMuted;
+    } else if (quizData?.interviewScore != null) {
+      interviewScoreText =
+          '${quizData!.interviewScore}/${assignment.maxScore}';
+      interviewScoreColor = const Color(0xFF15803D);
     } else {
-      vivaScoreText = 'Chờ AI chấm';
-      vivaScoreColor = MethusSubpageAppBar.forestGreen;
+      interviewScoreText = 'Chờ AI chấm';
+      interviewScoreColor = MethusSubpageAppBar.forestGreen;
     }
 
     final scheduleText = config.hasFullWindow
@@ -369,15 +370,15 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
                     'Điểm của bạn:',
                     yourScoreText,
                     valueColor: yourScoreColor,
-                    valueWeight: vivaCompleted
+                    valueWeight: interviewCompleted
                         ? FontWeight.w700
                         : FontWeight.w500,
                   ),
                   _buildInfoLine(
                     'Điểm vấn đáp:',
-                    vivaScoreText,
-                    valueColor: vivaScoreColor,
-                    valueWeight: vivaCompleted
+                    interviewScoreText,
+                    valueColor: interviewScoreColor,
+                    valueWeight: interviewCompleted
                         ? FontWeight.w600
                         : FontWeight.w400,
                   ),
@@ -402,10 +403,10 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
                             ),
                             label: const Text('Làm bài'),
                           )
-                        : (!vivaCompleted
+                        : (!interviewCompleted
                               ? FilledButton.icon(
                                   onPressed: () =>
-                                      _openVivaScreen(assignment, sub),
+                                      _openInterviewScreen(assignment, sub),
                                   style: FilledButton.styleFrom(
                                     backgroundColor:
                                         MethusSubpageAppBar.forestGreen,
@@ -424,10 +425,11 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
                                   alignment: WrapAlignment.end,
                                   children: [
                                     OutlinedButton.icon(
-                                      onPressed: () => _openVivaReviewScreen(
-                                        assignment,
-                                        sub,
-                                      ),
+                                      onPressed: () =>
+                                          _openInterviewReviewScreen(
+                                            assignment,
+                                            sub,
+                                          ),
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor:
                                             MethusSubpageAppBar.forestGreen,

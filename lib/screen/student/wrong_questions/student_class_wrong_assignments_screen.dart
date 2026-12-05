@@ -131,7 +131,7 @@ class _StudentClassWrongAssignmentsScreenState
       showInfoSnackBar(context, 'Bạn chưa tham gia làm bài này.');
       return;
     }
-    if (quizData == null || !quizData.vivaCompleted) {
+    if (quizData == null || !quizData.interviewCompleted) {
       showInfoSnackBar(
         context,
         'Bạn chỉ có thể xem câu sai khi làm xong vấn đáp ở mục Lớp học.',
@@ -209,10 +209,10 @@ class _StudentClassWrongAssignmentsScreenState
     final quizData = sub == null
         ? null
         : StudentQuizSubmissionData.resolveFromSubmission(sub);
-    final vivaCompleted = quizData?.vivaCompleted == true;
+    final interviewCompleted = quizData?.interviewCompleted == true;
     final canViewWrong =
         sub != null &&
-        vivaCompleted &&
+        interviewCompleted &&
         quizData != null &&
         config.hasQuestions;
 
@@ -232,7 +232,7 @@ class _StudentClassWrongAssignmentsScreenState
     if (sub == null) {
       statusText = 'Chưa tham gia làm bài';
       statusColor = MethusSubpageAppBar.textMuted;
-    } else if (!vivaCompleted) {
+    } else if (!interviewCompleted) {
       statusText = 'Chưa làm xong vấn đáp';
       statusColor = const Color(0xFFB45309);
     } else if (!config.hasQuestions) {
@@ -276,7 +276,7 @@ class _StudentClassWrongAssignmentsScreenState
                 valueColor: statusColor,
                 valueWeight: FontWeight.w700,
               ),
-              if (sub != null && !vivaCompleted)
+              if (sub != null && !interviewCompleted)
                 _buildInfoLine(
                   'Lưu ý:',
                   'Bạn chỉ có thể xem khi làm xong vấn đáp',
@@ -286,14 +286,14 @@ class _StudentClassWrongAssignmentsScreenState
               if (canViewWrong && eval != null) ...[
                 _buildInfoLine(
                   'Vấn đáp sai:',
-                  quizData.vivaRecords.isEmpty
+                  quizData.interviewRecords.isEmpty
                       ? 'Đang phát triển'
-                      : (quizData.wrongVivaRecords.isEmpty
+                      : (quizData.wrongInterviewRecords.isEmpty
                             ? 'Không có câu sai'
-                            : 'Sai ${quizData.wrongVivaRecords.length}/${quizData.vivaRecords.length} câu'),
-                  valueColor: quizData.vivaRecords.isEmpty
+                            : 'Sai ${quizData.wrongInterviewRecords.length}/${quizData.interviewRecords.length} câu'),
+                  valueColor: quizData.interviewRecords.isEmpty
                       ? const Color(0xFFB45309)
-                      : (quizData.wrongVivaRecords.isEmpty
+                      : (quizData.wrongInterviewRecords.isEmpty
                             ? const Color(0xFF15803D)
                             : const Color(0xFFB91C1C)),
                   valueWeight: FontWeight.w600,

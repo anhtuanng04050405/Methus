@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_ai_analysis_tab.dart';
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_exam_session_tab.dart';
+import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_interview_review_screen.dart';
 import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_submissions_tab.dart';
-import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_viva_review_screen.dart';
 import 'package:demo_app/screen/methus_floating_nav_bar.dart';
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/services/assignments_service.dart';
+import 'package:demo_app/services/interview_answers_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
-import 'package:demo_app/services/viva_answers_service.dart';
 import 'package:demo_app/utils/exam_session_docx_parser.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:file_picker/file_picker.dart';
@@ -25,7 +25,7 @@ class LecturerAssignmentDetailScreen extends StatefulWidget {
     required this.assignment,
     this.assignmentsService,
     this.submissionsService,
-    this.vivaAnswersService,
+    this.interviewAnswersService,
     this.onPickDocxFile,
     this.onSaveDocxTemplate,
   });
@@ -33,7 +33,7 @@ class LecturerAssignmentDetailScreen extends StatefulWidget {
   final AssignmentModel assignment;
   final AssignmentsService? assignmentsService;
   final SubmissionsService? submissionsService;
-  final VivaAnswersService? vivaAnswersService;
+  final InterviewAnswersService? interviewAnswersService;
   final Future<({String name, Uint8List bytes})?> Function()? onPickDocxFile;
   final Future<bool> Function(Uint8List bytes, String fileName)?
       onSaveDocxTemplate;
@@ -368,14 +368,14 @@ class _LecturerAssignmentDetailScreenState
     }
   }
 
-  Future<void> _openVivaReview(SubmissionModel sub) async {
+  Future<void> _openInterviewReview(SubmissionModel sub) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => LecturerVivaReviewScreen(
+        builder: (_) => LecturerInterviewReviewScreen(
           assignment: _assignment,
           submission: sub,
           submissionsService: _submissionsService,
-          vivaAnswersService: widget.vivaAnswersService,
+          interviewAnswersService: widget.interviewAnswersService,
         ),
       ),
     );
@@ -481,7 +481,7 @@ class _LecturerAssignmentDetailScreenState
               isLoading: _isLoadingSubmissions,
               onRefresh: _loadSubmissions,
               onOpenDetail: _openSubmissionDetail,
-              onOpenVivaReview: _openVivaReview,
+              onOpenInterviewReview: _openInterviewReview,
               onGrade: _gradeSubmission,
             ),
             LecturerAiAnalysisTab(

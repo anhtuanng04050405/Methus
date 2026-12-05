@@ -1,8 +1,8 @@
 import 'package:demo_app/services/profiles_service.dart';
-import 'package:demo_app/utils/viva_models.dart';
+import 'package:demo_app/utils/interview_models.dart';
 import 'package:supabase_auth_ui/supabase_auth_ui.dart';
 
-export 'package:demo_app/utils/viva_models.dart';
+export 'package:demo_app/utils/interview_models.dart';
 
 /// Model ánh xạ một dòng trong bảng `public.submissions`.
 class SubmissionModel {
@@ -17,11 +17,11 @@ class SubmissionModel {
     this.submitReason,
     this.score,
     this.feedback,
-    this.vivaCompleted = false,
-    this.vivaCompletedAt,
-    this.vivaScore,
-    this.vivaAiFeedback,
-    this.vivaAnswers = const [],
+    this.interviewCompleted = false,
+    this.interviewCompletedAt,
+    this.interviewScore,
+    this.interviewAiFeedback,
+    this.interviewAnswers = const [],
     this.submittedAt,
     this.student,
   });
@@ -36,11 +36,11 @@ class SubmissionModel {
   final String? submitReason;
   final double? score;
   final String? feedback;
-  final bool vivaCompleted;
-  final DateTime? vivaCompletedAt;
-  final double? vivaScore;
-  final String? vivaAiFeedback;
-  final List<VivaQuestionRecord> vivaAnswers;
+  final bool interviewCompleted;
+  final DateTime? interviewCompletedAt;
+  final double? interviewScore;
+  final String? interviewAiFeedback;
+  final List<InterviewQuestionRecord> interviewAnswers;
   final DateTime? submittedAt;
   final UserProfile? student;
 
@@ -49,16 +49,20 @@ class SubmissionModel {
   factory SubmissionModel.fromMap(Map<String, dynamic> map) {
     final rawStudent = map['student'] ?? map['profiles'];
     final rawQuiz = map['quiz_answers'];
-    final rawVivaList = map['viva_answers'];
-    final vivaAnswers = rawVivaList is List
-        ? (rawVivaList
+    final rawInterviewList = map['interview_answers'] ?? map['viva_answers'];
+    final interviewAnswers = rawInterviewList is List
+        ? (rawInterviewList
               .whereType<Map>()
               .map(
-                (e) => VivaQuestionRecord.fromMap(Map<String, dynamic>.from(e)),
+                (e) => InterviewQuestionRecord.fromMap(
+                  Map<String, dynamic>.from(e),
+                ),
               )
               .toList()
             ..sort((a, b) => a.number.compareTo(b.number)))
-        : const <VivaQuestionRecord>[];
+        : const <InterviewQuestionRecord>[];
+    final rawCompletedAt =
+        map['interview_completed_at'] ?? map['viva_completed_at'];
     return SubmissionModel(
       id: map['id']?.toString() ?? '',
       assignmentId: map['assignment_id']?.toString() ?? '',
@@ -72,13 +76,16 @@ class SubmissionModel {
       submitReason: map['submit_reason']?.toString(),
       score: (map['score'] as num?)?.toDouble(),
       feedback: map['feedback']?.toString(),
-      vivaCompleted: map['viva_completed'] == true,
-      vivaCompletedAt: map['viva_completed_at'] == null
+      interviewCompleted:
+          map['interview_completed'] == true || map['viva_completed'] == true,
+      interviewCompletedAt: rawCompletedAt == null
           ? null
-          : DateTime.tryParse(map['viva_completed_at'].toString())?.toLocal(),
-      vivaScore: (map['viva_score'] as num?)?.toDouble(),
-      vivaAiFeedback: map['viva_ai_feedback']?.toString(),
-      vivaAnswers: vivaAnswers,
+          : DateTime.tryParse(rawCompletedAt.toString())?.toLocal(),
+      interviewScore:
+          ((map['interview_score'] ?? map['viva_score']) as num?)?.toDouble(),
+      interviewAiFeedback:
+          (map['interview_ai_feedback'] ?? map['viva_ai_feedback'])?.toString(),
+      interviewAnswers: interviewAnswers,
       submittedAt: map['submitted_at'] == null
           ? null
           : DateTime.tryParse(map['submitted_at'].toString())?.toLocal(),
@@ -97,8 +104,8 @@ class SubmissionsService {
 
   SupabaseClient get _supabase => client ?? Supabase.instance.client;
 
-  static const _selectWithViva =
-      '*, student:profiles!student_id(*), viva_answers(*)';
+  static const _selectWithInterview =
+      '*, student:profiles!student_id(*), interview_answers(*)';
   static const _selectLegacy = '*, student:profiles!student_id(*)';
 
   static bool _isMissingSchemaError(Object error) {
@@ -114,7 +121,7 @@ class SubmissionsService {
     try {
       final rows = await _supabase
           .from('submissions')
-          .select(_selectWithViva)
+          .select(_selectWithInterview)
           .order('submitted_at', ascending: false);
       return rows.map(SubmissionModel.fromMap).toList();
     } catch (error) {
@@ -131,7 +138,7 @@ class SubmissionsService {
     try {
       final row = await _supabase
           .from('submissions')
-          .select(_selectWithViva)
+          .select(_selectWithInterview)
           .eq('id', id)
           .maybeSingle();
       return row == null ? null : SubmissionModel.fromMap(row);
@@ -150,7 +157,7 @@ class SubmissionsService {
     try {
       final rows = await _supabase
           .from('submissions')
-          .select(_selectWithViva)
+          .select(_selectWithInterview)
           .eq('assignment_id', assignmentId)
           .order('submitted_at', ascending: false);
       return rows.map(SubmissionModel.fromMap).toList();
@@ -172,7 +179,7 @@ class SubmissionsService {
     try {
       final rows = await _supabase
           .from('submissions')
-          .select(_selectWithViva)
+          .select(_selectWithInterview)
           .inFilter('assignment_id', assignmentIds)
           .order('submitted_at', ascending: false);
       return rows.map(SubmissionModel.fromMap).toList();
@@ -194,7 +201,7 @@ class SubmissionsService {
     try {
       final row = await _supabase
           .from('submissions')
-          .select(_selectWithViva)
+          .select(_selectWithInterview)
           .eq('assignment_id', assignmentId)
           .eq('student_id', studentId)
           .maybeSingle();
@@ -215,7 +222,7 @@ class SubmissionsService {
     try {
       final rows = await _supabase
           .from('submissions')
-          .select('*, viva_answers(*)')
+          .select('*, interview_answers(*)')
           .eq('student_id', studentId)
           .order('submitted_at', ascending: false);
       return rows.map(SubmissionModel.fromMap).toList();
@@ -309,10 +316,10 @@ class SubmissionsService {
     Map<String, dynamic>? quizAnswers,
     double? autoScore,
     String? submitReason,
-    bool? vivaCompleted,
-    DateTime? vivaCompletedAt,
-    double? vivaScore,
-    String? vivaAiFeedback,
+    bool? interviewCompleted,
+    DateTime? interviewCompletedAt,
+    double? interviewScore,
+    String? interviewAiFeedback,
   }) async {
     final basePayload = <String, dynamic>{
       if (fileUrl != null)
@@ -328,21 +335,21 @@ class SubmissionsService {
       'quiz_answers': ?quizAnswers,
       'auto_score': ?autoScore,
       'submit_reason': ?submitReason,
-      'viva_completed': ?vivaCompleted,
-      if (vivaCompletedAt != null)
-        'viva_completed_at': vivaCompletedAt.toUtc().toIso8601String(),
-      'viva_score': ?vivaScore,
-      if (vivaAiFeedback != null)
-        'viva_ai_feedback': vivaAiFeedback.trim().isEmpty
+      'interview_completed': ?interviewCompleted,
+      if (interviewCompletedAt != null)
+        'interview_completed_at': interviewCompletedAt.toUtc().toIso8601String(),
+      'interview_score': ?interviewScore,
+      if (interviewAiFeedback != null)
+        'interview_ai_feedback': interviewAiFeedback.trim().isEmpty
             ? null
-            : vivaAiFeedback.trim(),
+            : interviewAiFeedback.trim(),
     };
     try {
       final row = await _supabase
           .from('submissions')
           .update(v2Payload)
           .eq('id', id)
-          .select(_selectWithViva)
+          .select(_selectWithInterview)
           .single();
       return SubmissionModel.fromMap(row);
     } catch (error) {
@@ -361,13 +368,13 @@ class SubmissionsService {
     String id, {
     required double score,
     String? feedback,
-    double? vivaScore,
+    double? interviewScore,
   }) async {
     return update(
       id,
       score: score,
       feedback: feedback ?? '',
-      vivaScore: vivaScore,
+      interviewScore: interviewScore,
     );
   }
 

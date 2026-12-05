@@ -1,11 +1,11 @@
-import 'package:demo_app/utils/viva_models.dart';
+import 'package:demo_app/utils/interview_models.dart';
 import 'package:supabase_auth_ui/supabase_auth_ui.dart';
 
-export 'package:demo_app/utils/viva_models.dart';
+export 'package:demo_app/utils/interview_models.dart';
 
-/// Dịch vụ CRUD cho bảng `public.viva_answers` (bài làm vấn đáp chi tiết của học sinh).
-class VivaAnswersService {
-  VivaAnswersService({this.client});
+/// Dịch vụ CRUD cho bảng `public.interview_answers` (bài làm vấn đáp chi tiết của học sinh).
+class InterviewAnswersService {
+  InterviewAnswersService({this.client});
 
   final SupabaseClient? client;
 
@@ -19,24 +19,26 @@ class VivaAnswersService {
         msg.contains('42703');
   }
 
-  Future<List<VivaQuestionRecord>> getBySubmission(String submissionId) async {
+  Future<List<InterviewQuestionRecord>> getBySubmission(
+    String submissionId,
+  ) async {
     try {
       final rows = await _supabase
-          .from('viva_answers')
+          .from('interview_answers')
           .select()
           .eq('submission_id', submissionId)
           .order('question_number', ascending: true);
-      return rows.map(VivaQuestionRecord.fromMap).toList();
+      return rows.map(InterviewQuestionRecord.fromMap).toList();
     } catch (error) {
       if (isMissingSchemaError(error)) return const [];
       rethrow;
     }
   }
 
-  /// Học sinh lưu các câu trả lời vấn đáp vào bảng `public.viva_answers`.
-  Future<List<VivaQuestionRecord>> upsertAnswers({
+  /// Học sinh lưu các câu trả lời vấn đáp vào bảng `public.interview_answers`.
+  Future<List<InterviewQuestionRecord>> upsertAnswers({
     required String submissionId,
-    required List<VivaQuestionRecord> records,
+    required List<InterviewQuestionRecord> records,
   }) async {
     if (records.isEmpty) return const [];
     final payload = records
@@ -52,11 +54,11 @@ class VivaAnswersService {
         .toList();
     try {
       final rows = await _supabase
-          .from('viva_answers')
+          .from('interview_answers')
           .upsert(payload, onConflict: 'submission_id,question_number')
           .select()
           .order('question_number', ascending: true);
-      return rows.map(VivaQuestionRecord.fromMap).toList();
+      return rows.map(InterviewQuestionRecord.fromMap).toList();
     } catch (error) {
       if (isMissingSchemaError(error)) return records;
       rethrow;
@@ -64,7 +66,7 @@ class VivaAnswersService {
   }
 
   /// Giảng viên đánh giá / nhận xét một câu vấn đáp của học sinh.
-  Future<VivaQuestionRecord?> reviewAnswer({
+  Future<InterviewQuestionRecord?> reviewAnswer({
     required String submissionId,
     required int questionNumber,
     required String questionText,
@@ -88,11 +90,11 @@ class VivaAnswersService {
     };
     try {
       final row = await _supabase
-          .from('viva_answers')
+          .from('interview_answers')
           .upsert(payload, onConflict: 'submission_id,question_number')
           .select()
           .single();
-      return VivaQuestionRecord.fromMap(row);
+      return InterviewQuestionRecord.fromMap(row);
     } catch (error) {
       if (isMissingSchemaError(error)) return null;
       rethrow;

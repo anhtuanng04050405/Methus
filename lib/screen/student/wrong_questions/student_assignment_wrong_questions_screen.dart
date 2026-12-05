@@ -1,7 +1,7 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/screen/student/exam/exam_question_review_card.dart';
-import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
-import 'package:demo_app/screen/student/exam/viva_review_widgets.dart';
+import 'package:demo_app/screen/student/exam/interview_review_widgets.dart';
+import 'package:demo_app/screen/student/exam/student_interview_review_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
@@ -54,8 +54,8 @@ class _StudentAssignmentWrongQuestionsScreenState
   Widget build(BuildContext context) {
     final questions = widget.examConfig.questions;
     final wrongQuestions = widget.quizData.wrongQuestionsFrom(questions);
-    final vivaRecords = widget.quizData.vivaRecords;
-    final wrongVivaRecords = widget.quizData.wrongVivaRecords;
+    final interviewRecords = widget.quizData.interviewRecords;
+    final wrongInterviewRecords = widget.quizData.wrongInterviewRecords;
     final eval = widget.quizData.evaluate(
       questions,
       maxScore: widget.assignment.maxScore,
@@ -103,15 +103,16 @@ class _StudentAssignmentWrongQuestionsScreenState
                     children: [
                       Expanded(
                         child: Text(
-                          wrongQuestions.isEmpty && wrongVivaRecords.isEmpty
+                          wrongQuestions.isEmpty &&
+                                  wrongInterviewRecords.isEmpty
                               ? 'Không có câu sai'
-                              : 'Tổng ${wrongQuestions.length + wrongVivaRecords.length} câu sai',
+                              : 'Tổng ${wrongQuestions.length + wrongInterviewRecords.length} câu sai',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
                             color:
                                 wrongQuestions.isEmpty &&
-                                    wrongVivaRecords.isEmpty
+                                    wrongInterviewRecords.isEmpty
                                 ? const Color(0xFF15803D)
                                 : const Color(0xFFB91C1C),
                           ),
@@ -164,11 +165,11 @@ class _StudentAssignmentWrongQuestionsScreenState
                           bg: const Color(0xFFF3F4F6),
                           fg: MethusSubpageAppBar.textMuted,
                         ),
-                      if (wrongVivaRecords.isNotEmpty)
+                      if (wrongInterviewRecords.isNotEmpty)
                         _SummaryBadge(
                           icon: Icons.psychology_alt_outlined,
                           text:
-                              'Vấn đáp sai ${wrongVivaRecords.length}/${vivaRecords.length}',
+                              'Vấn đáp sai ${wrongInterviewRecords.length}/${interviewRecords.length}',
                           bg: const Color(0xFFFEE2E2),
                           fg: const Color(0xFFB91C1C),
                         ),
@@ -191,7 +192,7 @@ class _StudentAssignmentWrongQuestionsScreenState
                       onPressed: () {
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) => StudentVivaReviewScreen(
+                            builder: (_) => StudentInterviewReviewScreen(
                               assignment: widget.assignment,
                               submission: widget.submission,
                             ),
@@ -259,7 +260,7 @@ class _StudentAssignmentWrongQuestionsScreenState
                 ),
             const SizedBox(height: 18),
             Text(
-              'Câu vấn đáp sai (${wrongVivaRecords.length})',
+              'Câu vấn đáp sai (${wrongInterviewRecords.length})',
               style: const TextStyle(
                 color: MethusSubpageAppBar.textPrimary,
                 fontSize: 15.5,
@@ -267,7 +268,7 @@ class _StudentAssignmentWrongQuestionsScreenState
               ),
             ),
             const SizedBox(height: 10),
-            if (vivaRecords.isEmpty)
+            if (interviewRecords.isEmpty)
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -329,7 +330,7 @@ class _StudentAssignmentWrongQuestionsScreenState
                   ],
                 ),
               )
-            else if (wrongVivaRecords.isEmpty)
+            else if (wrongInterviewRecords.isEmpty)
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
@@ -359,8 +360,8 @@ class _StudentAssignmentWrongQuestionsScreenState
                 ),
               )
             else
-              for (final record in wrongVivaRecords)
-                VivaQuestionReviewCard(record: record),
+              for (final record in wrongInterviewRecords)
+                InterviewQuestionReviewCard(record: record),
           ],
         ),
       ),

@@ -86,10 +86,10 @@ class AiEvaluationCard extends StatelessWidget {
 }
 
 /// Thẻ hiển thị một câu hỏi vấn đáp cùng câu trả lời của học sinh và nhận xét.
-class VivaQuestionReviewCard extends StatelessWidget {
-  const VivaQuestionReviewCard({super.key, required this.record});
+class InterviewQuestionReviewCard extends StatelessWidget {
+  const InterviewQuestionReviewCard({super.key, required this.record});
 
-  final VivaQuestionRecord record;
+  final InterviewQuestionRecord record;
 
   @override
   Widget build(BuildContext context) {

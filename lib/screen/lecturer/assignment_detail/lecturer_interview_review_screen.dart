@@ -1,41 +1,42 @@
 import 'dart:async';
 
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
-import 'package:demo_app/screen/student/exam/viva_review_widgets.dart';
+import 'package:demo_app/screen/student/exam/interview_review_widgets.dart';
 import 'package:demo_app/services/assignments_service.dart';
+import 'package:demo_app/services/interview_answers_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
-import 'package:demo_app/services/viva_answers_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
 
 /// Màn hình Giảng viên xem lại bài làm vấn đáp của học sinh và chấm điểm/nhận xét vấn đáp.
-class LecturerVivaReviewScreen extends StatefulWidget {
-  const LecturerVivaReviewScreen({
+class LecturerInterviewReviewScreen extends StatefulWidget {
+  const LecturerInterviewReviewScreen({
     super.key,
     required this.assignment,
     required this.submission,
     this.submissionsService,
-    this.vivaAnswersService,
+    this.interviewAnswersService,
   });
 
   final AssignmentModel assignment;
   final SubmissionModel submission;
   final SubmissionsService? submissionsService;
-  final VivaAnswersService? vivaAnswersService;
+  final InterviewAnswersService? interviewAnswersService;
 
   @override
-  State<LecturerVivaReviewScreen> createState() =>
-      _LecturerVivaReviewScreenState();
+  State<LecturerInterviewReviewScreen> createState() =>
+      _LecturerInterviewReviewScreenState();
 }
 
-class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
+class _LecturerInterviewReviewScreenState
+    extends State<LecturerInterviewReviewScreen> {
   late final SubmissionsService _submissionsService;
-  late final VivaAnswersService _vivaAnswersService;
+  late final InterviewAnswersService _interviewAnswersService;
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
 
   late SubmissionModel _submission;
-  List<VivaQuestionRecord> _records = const [];
+  List<InterviewQuestionRecord> _records = const [];
   bool _isLoading = true;
   bool _isSaving = false;
   bool _changed = false;
@@ -44,10 +45,13 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
   void initState() {
     super.initState();
     _submissionsService = widget.submissionsService ?? SubmissionsService();
-    _vivaAnswersService = widget.vivaAnswersService ?? VivaAnswersService();
+    _interviewAnswersService =
+        widget.interviewAnswersService ?? InterviewAnswersService();
     _submission = widget.submission;
-    final resolved = StudentQuizSubmissionData.resolveFromSubmission(_submission);
-    _records = resolved?.vivaRecords ?? const [];
+    final resolved = StudentQuizSubmissionData.resolveFromSubmission(
+      _submission,
+    );
+    _records = resolved?.interviewRecords ?? const [];
     unawaited(_loadLatest());
   }
 
@@ -71,11 +75,11 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
     try {
       final results = await Future.wait([
         _submissionsService.getById(_submission.id),
-        _vivaAnswersService.getBySubmission(_submission.id),
+        _interviewAnswersService.getBySubmission(_submission.id),
       ]);
       if (!mounted) return;
       final latestSub = results[0] as SubmissionModel?;
-      final sqlRecords = results[1] as List<VivaQuestionRecord>;
+      final sqlRecords = results[1] as List<InterviewQuestionRecord>;
       setState(() {
         if (latestSub != null) _submission = latestSub;
         final resolved = StudentQuizSubmissionData.resolveFromSubmission(
@@ -83,7 +87,7 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
         );
         _records = sqlRecords.isNotEmpty
             ? sqlRecords
-            : (resolved?.vivaRecords ?? const []);
+            : (resolved?.interviewRecords ?? const []);
         _isLoading = false;
       });
     } catch (_) {
@@ -92,10 +96,12 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
     }
   }
 
-  Future<void> _editVivaScore() async {
-    final resolved = StudentQuizSubmissionData.resolveFromSubmission(_submission);
+  Future<void> _editInterviewScore() async {
+    final resolved = StudentQuizSubmissionData.resolveFromSubmission(
+      _submission,
+    );
     final scoreCtrl = TextEditingController(
-      text: resolved?.vivaScore?.toString() ?? '',
+      text: resolved?.interviewScore?.toString() ?? '',
     );
     final formKey = GlobalKey<FormState>();
 
@@ -145,15 +151,15 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
     try {
       final base = resolved ?? const StudentQuizSubmissionData(answers: {});
       final updatedData = base.copyWith(
-        vivaCompleted: true,
-        vivaScore: newScore,
-        vivaRecords: _records,
+        interviewCompleted: true,
+        interviewScore: newScore,
+        interviewRecords: _records,
       );
       final updated = await _submissionsService.update(
         _submission.id,
         content: updatedData.encodeContent(),
-        vivaCompleted: true,
-        vivaScore: newScore,
+        interviewCompleted: true,
+        interviewScore: newScore,
       );
       if (!mounted) return;
       setState(() {
@@ -169,7 +175,9 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
     }
   }
 
-  Future<void> _reviewSingleVivaRecord(VivaQuestionRecord record) async {
+  Future<void> _reviewSingleInterviewRecord(
+    InterviewQuestionRecord record,
+  ) async {
     bool? isCorrectDraft = record.isCorrect;
     final expectedCtrl = TextEditingController(
       text: record.expectedAnswer ?? '',
@@ -251,7 +259,7 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
     if (saved != true || !mounted) return;
     setState(() => _isSaving = true);
     try {
-      await _vivaAnswersService.reviewAnswer(
+      await _interviewAnswersService.reviewAnswer(
         submissionId: _submission.id,
         questionNumber: record.number,
         questionText: record.question,
@@ -277,7 +285,7 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
       final resolved =
           StudentQuizSubmissionData.resolveFromSubmission(_submission) ??
           const StudentQuizSubmissionData(answers: {});
-      final updatedData = resolved.copyWith(vivaRecords: nextRecords);
+      final updatedData = resolved.copyWith(interviewRecords: nextRecords);
       final updatedSub = await _submissionsService.update(
         _submission.id,
         content: updatedData.encodeContent(),
@@ -301,10 +309,12 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
   Widget build(BuildContext context) {
     final studentName = _submission.student?.fullName ?? 'Học sinh';
     final studentCode = _submission.student?.studentCodeText ?? 'N/A';
-    final resolved = StudentQuizSubmissionData.resolveFromSubmission(_submission);
-    final vivaCompleted = resolved?.vivaCompleted == true;
-    final vivaScore = resolved?.vivaScore;
-    final completedAt = resolved?.vivaCompletedAt;
+    final resolved = StudentQuizSubmissionData.resolveFromSubmission(
+      _submission,
+    );
+    final interviewCompleted = resolved?.interviewCompleted == true;
+    final interviewScore = resolved?.interviewScore;
+    final completedAt = resolved?.interviewCompletedAt;
 
     return PopScope(
       canPop: true,
@@ -371,17 +381,17 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
                                     vertical: 5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: vivaCompleted
+                                    color: interviewCompleted
                                         ? const Color(0xFFDCFCE7)
                                         : const Color(0xFFFEF3C7),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
                                   child: Text(
-                                    vivaCompleted
+                                    interviewCompleted
                                         ? 'Đã hoàn thành'
                                         : 'Chưa hoàn thành',
                                     style: TextStyle(
-                                      color: vivaCompleted
+                                      color: interviewCompleted
                                           ? const Color(0xFF15803D)
                                           : const Color(0xFFB45309),
                                       fontSize: 12,
@@ -396,7 +406,7 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    'Điểm vấn đáp: ${vivaScore != null ? '$vivaScore/${widget.assignment.maxScore}' : 'Chưa chấm'}',
+                                    'Điểm vấn đáp: ${interviewScore != null ? '$interviewScore/${widget.assignment.maxScore}' : 'Chưa chấm'}',
                                     style: const TextStyle(
                                       color: MethusSubpageAppBar.forestGreen,
                                       fontWeight: FontWeight.w700,
@@ -405,7 +415,9 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
                                   ),
                                 ),
                                 FilledButton.tonalIcon(
-                                  onPressed: _isSaving ? null : _editVivaScore,
+                                  onPressed: _isSaving
+                                      ? null
+                                      : _editInterviewScore,
                                   style: FilledButton.styleFrom(
                                     backgroundColor: const Color(0xFFEDF6ED),
                                     foregroundColor:
@@ -435,7 +447,7 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
                       ),
                       const SizedBox(height: 14),
                       AiEvaluationCard(
-                        aiSummary: resolved?.vivaAiSummary,
+                        aiSummary: resolved?.interviewAiSummary,
                         description:
                             'Đang phát triển — Đánh giá tự động của AI cho bài làm vấn đáp sẽ hiển thị tại đây.',
                       ),
@@ -460,7 +472,7 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
                             ),
                           ),
                           child: Text(
-                            vivaCompleted
+                            interviewCompleted
                                 ? 'Học sinh đã hoàn thành lượt vấn đáp nhưng chưa có câu trả lời chi tiết nào được ghi lại.'
                                 : 'Học sinh chưa hoàn thành phần vấn đáp.',
                             textAlign: TextAlign.center,
@@ -476,7 +488,7 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              VivaQuestionReviewCard(record: record),
+                              InterviewQuestionReviewCard(record: record),
                               Align(
                                 alignment: Alignment.centerRight,
                                 child: Padding(
@@ -484,7 +496,9 @@ class _LecturerVivaReviewScreenState extends State<LecturerVivaReviewScreen> {
                                   child: TextButton.icon(
                                     onPressed: _isSaving
                                         ? null
-                                        : () => _reviewSingleVivaRecord(record),
+                                        : () => _reviewSingleInterviewRecord(
+                                            record,
+                                          ),
                                     icon: const Icon(
                                       Icons.rate_review_outlined,
                                       size: 17,

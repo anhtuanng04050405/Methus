@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 
-export 'package:demo_app/utils/viva_models.dart';
+export 'package:demo_app/utils/interview_models.dart';
 
 /// Trạng thái khung thời gian mở kíp thi.
 enum ExamWindowStatus {
@@ -291,11 +291,11 @@ class StudentQuizSubmissionData {
     this.startedAt,
     this.submittedAt,
     this.autoScore,
-    this.vivaCompleted = false,
-    this.vivaCompletedAt,
-    this.vivaScore,
-    this.vivaAiSummary,
-    this.vivaRecords = const [],
+    this.interviewCompleted = false,
+    this.interviewCompletedAt,
+    this.interviewScore,
+    this.interviewAiSummary,
+    this.interviewRecords = const [],
   });
 
   static const String _envelopeKey = '_methusQuizSubV1';
@@ -317,11 +317,11 @@ class StudentQuizSubmissionData {
   final DateTime? startedAt;
   final DateTime? submittedAt;
   final double? autoScore;
-  final bool vivaCompleted;
-  final DateTime? vivaCompletedAt;
-  final double? vivaScore;
-  final String? vivaAiSummary;
-  final List<VivaQuestionRecord> vivaRecords;
+  final bool interviewCompleted;
+  final DateTime? interviewCompletedAt;
+  final double? interviewScore;
+  final String? interviewAiSummary;
+  final List<InterviewQuestionRecord> interviewRecords;
 
   bool get leftScreenAutoSubmit => submitReason == reasonLeftScreen;
 
@@ -344,8 +344,8 @@ class StudentQuizSubmissionData {
   }
 
   /// Danh sách câu hỏi vấn đáp bị đánh giá sai.
-  List<VivaQuestionRecord> get wrongVivaRecords =>
-      vivaRecords.where((r) => r.isCorrect == false).toList();
+  List<InterviewQuestionRecord> get wrongInterviewRecords =>
+      interviewRecords.where((r) => r.isCorrect == false).toList();
 
   StudentQuizSubmissionData copyWith({
     Map<String, String>? answers,
@@ -356,11 +356,11 @@ class StudentQuizSubmissionData {
     DateTime? startedAt,
     DateTime? submittedAt,
     double? autoScore,
-    bool? vivaCompleted,
-    DateTime? vivaCompletedAt,
-    double? vivaScore,
-    String? vivaAiSummary,
-    List<VivaQuestionRecord>? vivaRecords,
+    bool? interviewCompleted,
+    DateTime? interviewCompletedAt,
+    double? interviewScore,
+    String? interviewAiSummary,
+    List<InterviewQuestionRecord>? interviewRecords,
   }) {
     return StudentQuizSubmissionData(
       answers: answers ?? this.answers,
@@ -371,11 +371,11 @@ class StudentQuizSubmissionData {
       startedAt: startedAt ?? this.startedAt,
       submittedAt: submittedAt ?? this.submittedAt,
       autoScore: autoScore ?? this.autoScore,
-      vivaCompleted: vivaCompleted ?? this.vivaCompleted,
-      vivaCompletedAt: vivaCompletedAt ?? this.vivaCompletedAt,
-      vivaScore: vivaScore ?? this.vivaScore,
-      vivaAiSummary: vivaAiSummary ?? this.vivaAiSummary,
-      vivaRecords: vivaRecords ?? this.vivaRecords,
+      interviewCompleted: interviewCompleted ?? this.interviewCompleted,
+      interviewCompletedAt: interviewCompletedAt ?? this.interviewCompletedAt,
+      interviewScore: interviewScore ?? this.interviewScore,
+      interviewAiSummary: interviewAiSummary ?? this.interviewAiSummary,
+      interviewRecords: interviewRecords ?? this.interviewRecords,
     );
   }
 
@@ -391,14 +391,14 @@ class StudentQuizSubmissionData {
     if (submittedAt != null)
       'submittedAt': submittedAt!.toUtc().toIso8601String(),
     if (autoScore != null) 'autoScore': autoScore,
-    if (vivaCompleted) 'vivaCompleted': true,
-    if (vivaCompletedAt != null)
-      'vivaCompletedAt': vivaCompletedAt!.toUtc().toIso8601String(),
-    if (vivaScore != null) 'vivaScore': vivaScore,
-    if (vivaAiSummary != null && vivaAiSummary!.trim().isNotEmpty)
-      'vivaAiSummary': vivaAiSummary!.trim(),
-    if (vivaRecords.isNotEmpty)
-      'vivaRecords': vivaRecords.map((r) => r.toMap()).toList(),
+    if (interviewCompleted) 'interviewCompleted': true,
+    if (interviewCompletedAt != null)
+      'interviewCompletedAt': interviewCompletedAt!.toUtc().toIso8601String(),
+    if (interviewScore != null) 'interviewScore': interviewScore,
+    if (interviewAiSummary != null && interviewAiSummary!.trim().isNotEmpty)
+      'interviewAiSummary': interviewAiSummary!.trim(),
+    if (interviewRecords.isNotEmpty)
+      'interviewRecords': interviewRecords.map((r) => r.toMap()).toList(),
   };
 
   String encodeContent() => jsonEncode(toPayloadMap());
@@ -438,17 +438,20 @@ class StudentQuizSubmissionData {
           }
         }
       }
-      final rawVivaRecords = decoded['vivaRecords'];
-      final vivaRecords = rawVivaRecords is List
-          ? rawVivaRecords
+      final rawInterviewRecords =
+          decoded['interviewRecords'] ?? decoded['vivaRecords'];
+      final interviewRecords = rawInterviewRecords is List
+          ? rawInterviewRecords
                 .whereType<Map>()
                 .map(
-                  (e) => VivaQuestionRecord.fromMap(
+                  (e) => InterviewQuestionRecord.fromMap(
                     Map<String, dynamic>.from(e),
                   ),
                 )
                 .toList()
-          : const <VivaQuestionRecord>[];
+          : const <InterviewQuestionRecord>[];
+      final rawInterviewCompletedAt =
+          decoded['interviewCompletedAt'] ?? decoded['vivaCompletedAt'];
       return StudentQuizSubmissionData(
         answers: answers,
         trueFalseAnswers: trueFalseAnswers,
@@ -462,15 +465,19 @@ class StudentQuizSubmissionData {
             ? null
             : DateTime.tryParse(decoded['submittedAt'].toString())?.toLocal(),
         autoScore: (decoded['autoScore'] as num?)?.toDouble(),
-        vivaCompleted: decoded['vivaCompleted'] == true,
-        vivaCompletedAt: decoded['vivaCompletedAt'] == null
+        interviewCompleted:
+            decoded['interviewCompleted'] == true ||
+            decoded['vivaCompleted'] == true,
+        interviewCompletedAt: rawInterviewCompletedAt == null
             ? null
-            : DateTime.tryParse(
-                decoded['vivaCompletedAt'].toString(),
-              )?.toLocal(),
-        vivaScore: (decoded['vivaScore'] as num?)?.toDouble(),
-        vivaAiSummary: decoded['vivaAiSummary']?.toString(),
-        vivaRecords: vivaRecords,
+            : DateTime.tryParse(rawInterviewCompletedAt.toString())?.toLocal(),
+        interviewScore:
+            ((decoded['interviewScore'] ?? decoded['vivaScore']) as num?)
+                ?.toDouble(),
+        interviewAiSummary:
+            (decoded['interviewAiSummary'] ?? decoded['vivaAiSummary'])
+                ?.toString(),
+        interviewRecords: interviewRecords,
       );
     } catch (_) {
       return null;
@@ -482,28 +489,31 @@ class StudentQuizSubmissionData {
     SubmissionModel sub,
   ) {
     final parsed = tryParse(sub.content);
-    final hasSqlViva = sub.vivaCompleted ||
-        sub.vivaScore != null ||
-        (sub.vivaAiFeedback != null && sub.vivaAiFeedback!.trim().isNotEmpty) ||
-        sub.vivaAnswers.isNotEmpty;
-    if (parsed == null && !hasSqlViva) return null;
+    final hasSqlInterview = sub.interviewCompleted ||
+        sub.interviewScore != null ||
+        (sub.interviewAiFeedback != null &&
+            sub.interviewAiFeedback!.trim().isNotEmpty) ||
+        sub.interviewAnswers.isNotEmpty;
+    if (parsed == null && !hasSqlInterview) return null;
 
     final base = parsed ?? const StudentQuizSubmissionData(answers: {});
-    final effectiveRecords = sub.vivaAnswers.isNotEmpty
-        ? sub.vivaAnswers
-        : base.vivaRecords;
+    final effectiveRecords = sub.interviewAnswers.isNotEmpty
+        ? sub.interviewAnswers
+        : base.interviewRecords;
     final effectiveSummary =
-        (sub.vivaAiFeedback != null && sub.vivaAiFeedback!.trim().isNotEmpty)
-        ? sub.vivaAiFeedback
-        : base.vivaAiSummary;
+        (sub.interviewAiFeedback != null &&
+            sub.interviewAiFeedback!.trim().isNotEmpty)
+        ? sub.interviewAiFeedback
+        : base.interviewAiSummary;
     return base.copyWith(
       autoScore: sub.autoScore ?? base.autoScore,
       submitReason: sub.submitReason ?? base.submitReason,
-      vivaCompleted: sub.vivaCompleted || base.vivaCompleted,
-      vivaCompletedAt: sub.vivaCompletedAt ?? base.vivaCompletedAt,
-      vivaScore: sub.vivaScore ?? base.vivaScore,
-      vivaAiSummary: effectiveSummary,
-      vivaRecords: effectiveRecords,
+      interviewCompleted: sub.interviewCompleted || base.interviewCompleted,
+      interviewCompletedAt:
+          sub.interviewCompletedAt ?? base.interviewCompletedAt,
+      interviewScore: sub.interviewScore ?? base.interviewScore,
+      interviewAiSummary: effectiveSummary,
+      interviewRecords: effectiveRecords,
     );
   }
 

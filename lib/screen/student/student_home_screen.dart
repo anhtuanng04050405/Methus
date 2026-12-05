@@ -138,7 +138,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     if (sub == null) return false;
     final quizData = StudentQuizSubmissionData.resolveFromSubmission(sub);
     if (quizData != null) {
-      return quizData.vivaCompleted;
+      return quizData.interviewCompleted;
     }
     return true;
   }

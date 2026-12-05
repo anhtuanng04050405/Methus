@@ -15,7 +15,7 @@ class LecturerSubmissionsTab extends StatelessWidget {
     required this.isLoading,
     required this.onRefresh,
     required this.onOpenDetail,
-    required this.onOpenVivaReview,
+    required this.onOpenInterviewReview,
     required this.onGrade,
   });
 
@@ -25,7 +25,7 @@ class LecturerSubmissionsTab extends StatelessWidget {
   final bool isLoading;
   final Future<void> Function() onRefresh;
   final ValueChanged<SubmissionModel> onOpenDetail;
-  final ValueChanged<SubmissionModel> onOpenVivaReview;
+  final ValueChanged<SubmissionModel> onOpenInterviewReview;
   final void Function(SubmissionModel sub, {double? suggestedScore}) onGrade;
 
   @override
@@ -130,9 +130,9 @@ class LecturerSubmissionsTab extends StatelessWidget {
       examConfig,
       maxScore: assignment.maxScore,
     );
-    final vivaCompleted = quizData?.vivaCompleted == true;
-    final vivaScore = quizData?.vivaScore;
-    final vivaCount = quizData?.vivaRecords.length ?? 0;
+    final interviewCompleted = quizData?.interviewCompleted == true;
+    final interviewScore = quizData?.interviewScore;
+    final interviewCount = quizData?.interviewRecords.length ?? 0;
 
     String workPreview;
     if (quizData != null && eval != null && eval.totalQuestions > 0) {
@@ -253,13 +253,13 @@ class LecturerSubmissionsTab extends StatelessWidget {
           ],
           const SizedBox(height: 4),
           Text(
-            vivaCompleted
+            interviewCompleted
                 ? 'Vấn đáp: Đã hoàn thành'
-                      '${vivaScore != null ? ' • Điểm: $vivaScore/${assignment.maxScore}' : ''}'
-                      '${vivaCount > 0 ? ' ($vivaCount câu)' : ''}'
+                      '${interviewScore != null ? ' • Điểm: $interviewScore/${assignment.maxScore}' : ''}'
+                      '${interviewCount > 0 ? ' ($interviewCount câu)' : ''}'
                 : 'Vấn đáp: Chưa hoàn thành',
             style: TextStyle(
-              color: vivaCompleted
+              color: interviewCompleted
                   ? const Color(0xFF15803D)
                   : const Color(0xFFB45309),
               fontSize: 12.5,
@@ -275,7 +275,7 @@ class LecturerSubmissionsTab extends StatelessWidget {
               alignment: WrapAlignment.end,
               children: [
                 OutlinedButton.icon(
-                  onPressed: () => onOpenVivaReview(sub),
+                  onPressed: () => onOpenInterviewReview(sub),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: MethusSubpageAppBar.forestGreen,
                     side: const BorderSide(

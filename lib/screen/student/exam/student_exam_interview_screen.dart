@@ -1,22 +1,22 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/services/assignments_service.dart';
+import 'package:demo_app/services/interview_answers_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
-import 'package:demo_app/services/viva_answers_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
 
 /// Màn hình Vấn đáp AI sau khi học sinh nộp bài trắc nghiệm.
 ///
-/// Cho phép học sinh ghi/lưu câu trả lời vấn đáp vào bảng `viva_answers` và `submissions`,
+/// Cho phép học sinh ghi/lưu câu trả lời vấn đáp vào bảng `interview_answers` và `submissions`,
 /// sau đó nhấn **Hoàn thành** để đánh dấu đã xong vấn đáp và thoát ra.
-class StudentExamVivaScreen extends StatefulWidget {
-  const StudentExamVivaScreen({
+class StudentExamInterviewScreen extends StatefulWidget {
+  const StudentExamInterviewScreen({
     super.key,
     required this.assignment,
     required this.submission,
     this.submissionsService,
-    this.vivaAnswersService,
+    this.interviewAnswersService,
     this.justSubmitted = false,
     this.autoSubmitted = false,
     this.submitReason,
@@ -25,19 +25,21 @@ class StudentExamVivaScreen extends StatefulWidget {
   final AssignmentModel assignment;
   final SubmissionModel submission;
   final SubmissionsService? submissionsService;
-  final VivaAnswersService? vivaAnswersService;
+  final InterviewAnswersService? interviewAnswersService;
   final bool justSubmitted;
   final bool autoSubmitted;
   final String? submitReason;
 
   @override
-  State<StudentExamVivaScreen> createState() => _StudentExamVivaScreenState();
+  State<StudentExamInterviewScreen> createState() =>
+      _StudentExamInterviewScreenState();
 }
 
-class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
+class _StudentExamInterviewScreenState
+    extends State<StudentExamInterviewScreen> {
   late final SubmissionsService _submissionsService;
-  late final VivaAnswersService _vivaAnswersService;
-  late final TextEditingController _vivaAnswerCtrl;
+  late final InterviewAnswersService _interviewAnswersService;
+  late final TextEditingController _interviewAnswerCtrl;
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
   bool _isSaving = false;
 
@@ -45,24 +47,25 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
   void initState() {
     super.initState();
     _submissionsService = widget.submissionsService ?? SubmissionsService();
-    _vivaAnswersService = widget.vivaAnswersService ?? VivaAnswersService();
+    _interviewAnswersService =
+        widget.interviewAnswersService ?? InterviewAnswersService();
     final parsed = StudentQuizSubmissionData.resolveFromSubmission(
       widget.submission,
     );
-    final initialAnswer = parsed?.vivaRecords.isNotEmpty == true
-        ? (parsed!.vivaRecords.first.studentAnswer ?? '')
+    final initialAnswer = parsed?.interviewRecords.isNotEmpty == true
+        ? (parsed!.interviewRecords.first.studentAnswer ?? '')
         : '';
-    _vivaAnswerCtrl = TextEditingController(text: initialAnswer);
+    _interviewAnswerCtrl = TextEditingController(text: initialAnswer);
   }
 
   @override
   void dispose() {
-    _vivaAnswerCtrl.dispose();
+    _interviewAnswerCtrl.dispose();
     _scrollProgress.dispose();
     super.dispose();
   }
 
-  Future<void> _completeVivaAndExit() async {
+  Future<void> _completeInterviewAndExit() async {
     if (_isSaving) return;
     setState(() => _isSaving = true);
     try {
@@ -70,14 +73,13 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
       final parsed =
           StudentQuizSubmissionData.resolveFromSubmission(widget.submission) ??
           const StudentQuizSubmissionData(answers: {});
-      final answerText = _vivaAnswerCtrl.text.trim();
-      var nextRecords = parsed.vivaRecords;
+      final answerText = _interviewAnswerCtrl.text.trim();
+      var nextRecords = parsed.interviewRecords;
       if (answerText.isNotEmpty) {
-        final record = VivaQuestionRecord(
+        final record = InterviewQuestionRecord(
           submissionId: widget.submission.id,
           number: 1,
-          question:
-              'Giải thích & bảo vệ bài làm: ${widget.assignment.title}',
+          question: 'Giải thích & bảo vệ bài làm: ${widget.assignment.title}',
           studentAnswer: answerText,
         );
         if (nextRecords.isEmpty) {
@@ -88,21 +90,21 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
             ...nextRecords.skip(1),
           ];
         }
-        await _vivaAnswersService.upsertAnswers(
+        await _interviewAnswersService.upsertAnswers(
           submissionId: widget.submission.id,
           records: nextRecords,
         );
       }
       final updatedData = parsed.copyWith(
-        vivaCompleted: true,
-        vivaCompletedAt: now,
-        vivaRecords: nextRecords,
+        interviewCompleted: true,
+        interviewCompletedAt: now,
+        interviewRecords: nextRecords,
       );
       await _submissionsService.update(
         widget.submission.id,
         content: updatedData.encodeContent(),
-        vivaCompleted: true,
-        vivaCompletedAt: now,
+        interviewCompleted: true,
+        interviewCompletedAt: now,
       );
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -115,8 +117,8 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final quizData = StudentQuizSubmissionData.tryParse(
-      widget.submission.content,
+    final quizData = StudentQuizSubmissionData.resolveFromSubmission(
+      widget.submission,
     );
     final effectiveReason = widget.submitReason ?? quizData?.submitReason;
     final wasLeftScreen =
@@ -243,8 +245,8 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
                         ),
                         const SizedBox(height: 16),
                         TextField(
-                          key: const ValueKey('vivaAnswerField'),
-                          controller: _vivaAnswerCtrl,
+                          key: const ValueKey('interviewAnswerField'),
+                          controller: _interviewAnswerCtrl,
                           maxLines: 3,
                           decoration: InputDecoration(
                             labelText:
@@ -273,8 +275,10 @@ class _StudentExamVivaScreenState extends State<StudentExamVivaScreen> {
                           width: double.infinity,
                           height: 48,
                           child: FilledButton.icon(
-                            key: const ValueKey('completeVivaButton'),
-                            onPressed: _isSaving ? null : _completeVivaAndExit,
+                            key: const ValueKey('completeInterviewButton'),
+                            onPressed: _isSaving
+                                ? null
+                                : _completeInterviewAndExit,
                             style: FilledButton.styleFrom(
                               backgroundColor: MethusSubpageAppBar.forestGreen,
                               foregroundColor: Colors.white,

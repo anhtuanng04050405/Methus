@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
+import 'package:demo_app/screen/student/exam/student_exam_interview_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
-import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
@@ -126,19 +126,19 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
       if (!mounted) return;
       if (existing != null) {
         _hasSubmitted = true;
-        final existingQuiz = StudentQuizSubmissionData.tryParse(
-          existing.content,
+        final existingQuiz = StudentQuizSubmissionData.resolveFromSubmission(
+          existing,
         );
-        final isVivaDone = existingQuiz?.vivaCompleted == true;
+        final isInterviewDone = existingQuiz?.interviewCompleted == true;
         await Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(
-            builder: (_) => isVivaDone
+            builder: (_) => isInterviewDone
                 ? StudentExamResultScreen(
                     assignment: widget.assignment,
                     examConfig: widget.examConfig,
                     submission: existing,
                   )
-                : StudentExamVivaScreen(
+                : StudentExamInterviewScreen(
                     assignment: widget.assignment,
                     submission: existing,
                     submissionsService: _submissionsService,
@@ -309,7 +309,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
       _hasSubmitted = true;
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => StudentExamVivaScreen(
+          builder: (_) => StudentExamInterviewScreen(
             assignment: widget.assignment,
             submission: saved,
             submissionsService: _submissionsService,
@@ -455,38 +455,6 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
                       style: const TextStyle(
                         color: MethusSubpageAppBar.textMuted,
                         fontSize: 12.5,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFFCD34D)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(
-                            Icons.shield_outlined,
-                            size: 16,
-                            color: Color(0xFFB45309),
-                          ),
-                          SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Chế độ giám sát: Thoát màn hình làm bài hoặc chuyển ứng dụng sẽ tự động nộp bài & chấm điểm ngay.',
-                              style: TextStyle(
-                                color: Color(0xFF92400E),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                   ],
