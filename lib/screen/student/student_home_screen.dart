@@ -6,8 +6,10 @@ import 'package:demo_app/screen/methus_user_app_bar.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
 import 'package:demo_app/screen/student/student_wrong_questions_screen.dart';
+import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/class_students_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
+import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/learning_hub_store.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
 import 'package:flutter/material.dart';
@@ -18,7 +20,7 @@ import 'package:flutter/services.dart';
 /// - Tab 0 (`/sv`): Dashboard Sinh viên (MSSV tự tăng, hôm nay học gì, tiến độ, chuỗi, bài lớp).
 /// - Tab 1 (`/sv/kho` · `/sv/luyen-thi`): Kho đề & Luyện thi (Thường / Tập trung -> luồng F02).
 /// - Tab 2 (`/sv/lop`): Lớp học đã được giảng viên thêm vào (`class_students`).
-/// - Tab 3 (`/sv/cau-sai`): Câu sai AI & Hỏi đáp.
+/// - Tab 3 (`/sv/cau-sai`): Câu sai theo lớp học & bài làm.
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({
     super.key,
@@ -28,6 +30,8 @@ class StudentHomeScreen extends StatefulWidget {
     this.warning,
     this.classStudentsService,
     this.profilesService,
+    this.assignmentsService,
+    this.submissionsService,
   });
 
   final UserProfile profile;
@@ -36,6 +40,8 @@ class StudentHomeScreen extends StatefulWidget {
   final String? warning;
   final ClassStudentsService? classStudentsService;
   final ProfilesService? profilesService;
+  final AssignmentsService? assignmentsService;
+  final SubmissionsService? submissionsService;
 
   @override
   State<StudentHomeScreen> createState() => _StudentHomeScreenState();
@@ -223,7 +229,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
               2 => _buildClassesTab(context),
               _ => StudentWrongQuestionsView(
                 studentProfile: widget.profile,
-                onRetryTopic: (topic) => _openPracticeF02(topic: topic),
+                enrollments: _enrollments,
+                isLoadingClasses: _isLoading,
+                onRefreshClasses: _loadClasses,
+                assignmentsService: widget.assignmentsService,
+                submissionsService: widget.submissionsService,
               ),
             };
           },

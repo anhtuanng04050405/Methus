@@ -13,6 +13,9 @@ import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
+import 'package:demo_app/screen/student/student_wrong_questions_screen.dart';
+import 'package:demo_app/screen/student/wrong_questions/student_assignment_wrong_questions_screen.dart';
+import 'package:demo_app/screen/student/wrong_questions/student_class_wrong_assignments_screen.dart';
 import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/class_students_service.dart';
 import 'package:demo_app/services/classes_service.dart';
@@ -1081,6 +1084,156 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'student wrong questions flow navigates Class -> Assignments -> Wrong Questions only',
+    (tester) async {
+      const student = UserProfile(
+        id: _studentId,
+        email: 'tester@gmail.com',
+        fullName: 'Nguyen Van A',
+        role: 'student',
+        studentCode: 100001,
+      );
+      final classModel = ClassModel(
+        id: _classId,
+        classCode: 1,
+        courseId: _courseId,
+        lecturerId: _lecturerId,
+        name: 'IT1',
+        semester: '20261',
+        room: 'D3-301',
+        status: 'active',
+        course: const CourseModel(
+          id: _courseId,
+          courseCode: 1,
+          name: 'Giải tích 1',
+          credits: 4,
+        ),
+      );
+      final enrollment = ClassStudentModel(
+        id: 'enr-1',
+        classId: _classId,
+        studentId: _studentId,
+        status: 'active',
+        classInfo: classModel,
+      );
+
+      final now = DateTime.now();
+      final examConfig = AssignmentExamConfig(
+        openAt: now.subtract(const Duration(minutes: 30)),
+        closeAt: now.add(const Duration(minutes: 30)),
+        durationMinutes: 45,
+        questions: const [
+          ExamQuestion(
+            number: 1,
+            question: 'Đạo hàm của x^2 là gì?',
+            options: [
+              ExamOption(label: 'A', text: '2x', isCorrect: true),
+              ExamOption(label: 'B', text: 'x', isCorrect: false),
+            ],
+          ),
+          ExamQuestion(
+            number: 2,
+            question: 'Nguyên hàm của 2x là gì?',
+            options: [
+              ExamOption(label: 'A', text: '2', isCorrect: false),
+              ExamOption(label: 'B', text: 'x^2 + C', isCorrect: true),
+            ],
+          ),
+        ],
+      );
+
+      final completedAssignment = AssignmentModel(
+        id: 'a-done',
+        assignmentCode: 1,
+        classId: _classId,
+        title: 'Đề ôn Giải tích 1',
+        description: examConfig.encodeDescription(),
+        maxScore: 10,
+        createdAt: now.subtract(const Duration(days: 2)),
+      );
+      final pendingVivaAssignment = AssignmentModel(
+        id: 'a-pending-viva',
+        assignmentCode: 2,
+        classId: _classId,
+        title: 'Giới hạn hàm số',
+        description: examConfig.encodeDescription(),
+        maxScore: 10,
+        createdAt: now.subtract(const Duration(days: 1)),
+      );
+
+      final fakeAssignments = _FakeAssignmentsService([
+        pendingVivaAssignment,
+        completedAssignment,
+      ]);
+      final fakeSubmissions = _FakeSubmissionsService();
+      // Bài 1 đã hoàn thành vấn đáp, đúng câu 1 (A), sai câu 2 (chọn A thay vì B)
+      await fakeSubmissions.create(
+        assignmentId: completedAssignment.id,
+        studentId: _studentId,
+        content: const StudentQuizSubmissionData(
+          answers: {'1': 'A', '2': 'A'},
+          autoScore: 5.0,
+          vivaCompleted: true,
+        ).encodeContent(),
+      );
+      // Bài 2 chưa hoàn thành vấn đáp
+      await fakeSubmissions.create(
+        assignmentId: pendingVivaAssignment.id,
+        studentId: _studentId,
+        content: const StudentQuizSubmissionData(
+          answers: {'1': 'B', '2': 'A'},
+          autoScore: 0.0,
+          vivaCompleted: false,
+        ).encodeContent(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StudentWrongQuestionsView(
+              studentProfile: student,
+              enrollments: [enrollment],
+              isLoadingClasses: false,
+              onRefreshClasses: () async {},
+              assignmentsService: fakeAssignments,
+              submissionsService: fakeSubmissions,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Cấp 1: Danh sách lớp học
+      expect(find.text('Câu sai theo lớp học'), findsOneWidget);
+      expect(find.text('Giải tích 1'), findsOneWidget);
+      expect(find.textContaining('1 câu sai (1 bài)'), findsOneWidget);
+
+      await tester.tap(find.text('Giải tích 1'));
+      await tester.pumpAndSettle();
+
+      // Cấp 2: Danh sách bài tập trong lớp
+      expect(find.byType(StudentClassWrongAssignmentsScreen), findsOneWidget);
+      expect(find.text('Đề ôn Giải tích 1'), findsOneWidget);
+      expect(find.text('Giới hạn hàm số'), findsOneWidget);
+      expect(find.textContaining('Sai 1/2 câu'), findsOneWidget);
+      expect(find.textContaining('Chưa làm xong vấn đáp'), findsOneWidget);
+
+      await tester.tap(find.text('Đề ôn Giải tích 1'));
+      await tester.pumpAndSettle();
+
+      // Cấp 3: Render chỉ các câu làm sai (Câu 2), ẩn câu đúng (Câu 1)
+      expect(
+        find.byType(StudentAssignmentWrongQuestionsScreen),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Nguyên hàm của 2x là gì?'), findsOneWidget);
+      expect(find.textContaining('Đạo hàm của x^2 là gì?'), findsNothing);
+      expect(find.text('Bạn chọn'), findsOneWidget);
+      expect(find.text('Đáp án đúng'), findsOneWidget);
+    },
+  );
 }
 
 class _FakeAssignmentsService extends AssignmentsService {
@@ -1089,7 +1242,12 @@ class _FakeAssignmentsService extends AssignmentsService {
   final List<AssignmentModel> _items;
 
   @override
-  Future<List<AssignmentModel>> getByClass(String classId) async => _items;
+  Future<List<AssignmentModel>> getByClass(String classId) async =>
+      _items.where((a) => a.classId == classId).toList();
+
+  @override
+  Future<List<AssignmentModel>> getByClasses(List<String> classIds) async =>
+      _items.where((a) => classIds.contains(a.classId)).toList();
 }
 
 class _FakeSubmissionsService extends SubmissionsService {

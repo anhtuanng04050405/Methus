@@ -77,18 +77,9 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
         _submissionsService.getByStudent(widget.studentProfile.id),
       ]);
       if (!mounted) return;
-      final assignments = List<AssignmentModel>.from(
+      final assignments = sortAssignmentsByCreatedAt(
         results[0] as List<AssignmentModel>,
-      )..sort((a, b) {
-          final aTime = a.createdAt;
-          final bTime = b.createdAt;
-          if (aTime != null && bTime != null) {
-            return aTime.compareTo(bTime);
-          }
-          if (aTime != null) return -1;
-          if (bTime != null) return 1;
-          return (a.assignmentCode ?? 0).compareTo(b.assignmentCode ?? 0);
-        });
+      );
       final submissions = results[1] as List<SubmissionModel>;
       setState(() {
         _assignments = assignments;

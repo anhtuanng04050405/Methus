@@ -1,20 +1,36 @@
+import 'dart:async';
+
+import 'package:demo_app/screen/methus_subpage_app_bar.dart';
+import 'package:demo_app/screen/student/wrong_questions/student_class_wrong_assignments_screen.dart';
+import 'package:demo_app/services/assignments_service.dart';
+import 'package:demo_app/services/class_students_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
-import 'package:demo_app/utils/learning_hub_store.dart';
-import 'package:demo_app/utils/ui_feedback.dart';
+import 'package:demo_app/services/submissions_service.dart';
+import 'package:demo_app/utils/exam_models.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Màn hình bổ trợ của Sinh viên (`/sv/cau-sai`):
-/// - Kho câu sai AI đồng bộ từ chuỗi luyện thi Giải tích 1 (F02).
-/// - Hỏi đáp gửi câu hỏi cho Giảng viên / Gia sư AI (đồng bộ sang `/gv/duyet`).
+/// Màn hình tab Câu sai của Sinh viên (`/sv/cau-sai`):
+/// - Cấp 1: Danh sách các lớp học mà sinh viên đang tham gia kèm thống kê câu sai.
+/// - Cấp 2: Bấm vào từng lớp để xem các bài tập trong lớp.
+/// - Cấp 3: Bấm vào từng bài để render các câu đã làm sai.
 class StudentWrongQuestionsView extends StatefulWidget {
   const StudentWrongQuestionsView({
     super.key,
     required this.studentProfile,
-    required this.onRetryTopic,
+    required this.enrollments,
+    required this.isLoadingClasses,
+    required this.onRefreshClasses,
+    this.assignmentsService,
+    this.submissionsService,
   });
 
   final UserProfile studentProfile;
-  final void Function(String topic) onRetryTopic;
+  final List<ClassStudentModel> enrollments;
+  final bool isLoadingClasses;
+  final Future<void> Function() onRefreshClasses;
+  final AssignmentsService? assignmentsService;
+  final SubmissionsService? submissionsService;
 
   @override
   State<StudentWrongQuestionsView> createState() =>
@@ -22,237 +38,331 @@ class StudentWrongQuestionsView extends StatefulWidget {
 }
 
 class _StudentWrongQuestionsViewState extends State<StudentWrongQuestionsView> {
-  final _questionCtrl = TextEditingController();
-  String _selectedSubject = 'Giải tích 1';
+  static const _studentGreen = Color(0xFF16A34A);
+
+  late final AssignmentsService _assignmentsService;
+  late final SubmissionsService _submissionsService;
+
+  Map<String, _ClassWrongSummary> _summaryByClass = {};
+  bool _isLoadingSummary = false;
+  String? _summaryError;
 
   @override
-  void dispose() {
-    _questionCtrl.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _assignmentsService = widget.assignmentsService ?? AssignmentsService();
+    _submissionsService = widget.submissionsService ?? SubmissionsService();
+    unawaited(_loadSummary());
   }
 
-  void _sendQuestion() {
-    final text = _questionCtrl.text.trim();
-    if (text.isEmpty) {
-      showErrorMessageSnackBar(context, 'Vui lòng nhập nội dung câu hỏi.');
+  @override
+  void didUpdateWidget(covariant StudentWrongQuestionsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldIds = oldWidget.enrollments.map((e) => e.classId).toList();
+    final newIds = widget.enrollments.map((e) => e.classId).toList();
+    if (!listEquals(oldIds, newIds) ||
+        (oldWidget.isLoadingClasses && !widget.isLoadingClasses)) {
+      unawaited(_loadSummary());
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    await widget.onRefreshClasses();
+    if (mounted) {
+      await _loadSummary();
+    }
+  }
+
+  Future<void> _loadSummary() async {
+    final classIds = widget.enrollments
+        .where((e) => e.classInfo != null)
+        .map((e) => e.classInfo!.id)
+        .toSet()
+        .toList();
+
+    if (classIds.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _summaryByClass = {};
+        _isLoadingSummary = false;
+        _summaryError = null;
+      });
       return;
     }
-    LearningHubStore.instance.submitStudentQuestion(
-      studentName: widget.studentProfile.fullName,
-      subject: _selectedSubject,
-      question: text,
-    );
-    _questionCtrl.clear();
-    showInfoSnackBar(
-      context,
-      'Đã gửi câu hỏi tới mục Duyệt hỏi đáp của Giảng viên.',
+
+    setState(() {
+      _isLoadingSummary = true;
+      _summaryError = null;
+    });
+
+    try {
+      final results = await Future.wait([
+        _assignmentsService.getByClasses(classIds),
+        _submissionsService.getByStudent(widget.studentProfile.id),
+      ]);
+      if (!mounted) return;
+
+      final assignments = results[0] as List<AssignmentModel>;
+      final submissions = results[1] as List<SubmissionModel>;
+      final subByAssignment = {
+        for (final s in submissions) s.assignmentId: s,
+      };
+
+      final stats = <String, _ClassWrongSummary>{};
+      for (final cid in classIds) {
+        stats[cid] = const _ClassWrongSummary();
+      }
+
+      for (final assignment in assignments) {
+        final current = stats[assignment.classId];
+        if (current == null) continue;
+        final sub = subByAssignment[assignment.id];
+        if (sub == null) {
+          stats[assignment.classId] = current.copyWith(
+            totalAssignments: current.totalAssignments + 1,
+          );
+          continue;
+        }
+        final quiz = StudentQuizSubmissionData.tryParse(sub.content);
+        final config = AssignmentExamConfig.fromAssignment(assignment);
+        if (quiz == null || !quiz.vivaCompleted) {
+          stats[assignment.classId] = current.copyWith(
+            totalAssignments: current.totalAssignments + 1,
+            pendingVivaCount: current.pendingVivaCount + 1,
+          );
+          continue;
+        }
+        if (!config.hasQuestions) {
+          stats[assignment.classId] = current.copyWith(
+            totalAssignments: current.totalAssignments + 1,
+          );
+          continue;
+        }
+        final wrongCount = quiz.wrongQuestionsFrom(config.questions).length;
+        stats[assignment.classId] = current.copyWith(
+          totalAssignments: current.totalAssignments + 1,
+          completedQuizCount: current.completedQuizCount + 1,
+          assignmentsWithWrongCount:
+              current.assignmentsWithWrongCount + (wrongCount > 0 ? 1 : 0),
+          totalWrongQuestions: current.totalWrongQuestions + wrongCount,
+        );
+      }
+
+      setState(() {
+        _summaryByClass = stats;
+        _isLoadingSummary = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingSummary = false;
+        _summaryError = '$error';
+      });
+    }
+  }
+
+  Widget _infoLine(
+    String label,
+    String value, {
+    Color? valueColor,
+    FontWeight? valueWeight,
+  }) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label ',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          TextSpan(
+            text: value,
+            style: TextStyle(
+              color: valueColor,
+              fontWeight: valueWeight ?? FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+      style: const TextStyle(fontSize: 13, height: 1.4),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final store = LearningHubStore.instance;
+    return RefreshIndicator(
+      onRefresh: _refreshAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
+        children: [
+          Text(
+            'Câu sai theo lớp học',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          ..._buildClassCards(context),
+        ],
+      ),
+    );
+  }
 
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final visibleQa = store.qaItems
-            .where((item) => item.status != QaModerationStatus.hidden)
-            .toList();
+  List<Widget> _buildClassCards(BuildContext context) {
+    if (widget.isLoadingClasses) {
+      return const [
+        Center(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: CircularProgressIndicator(),
+          ),
+        ),
+      ];
+    }
 
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'Kho câu sai AI (/sv/cau-sai)',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
+    final validEnrollments = widget.enrollments
+        .where((e) => e.classInfo != null)
+        .toList();
+
+    if (validEnrollments.isEmpty) {
+      return const [
+        Card(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Bạn chưa tham gia lớp học nào nên chưa có dữ liệu câu sai.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return validEnrollments.asMap().entries.map((entry) {
+      final orderNumber = entry.key + 1;
+      final cls = entry.value.classInfo!;
+      final courseName = cls.course?.name.trim() ?? '';
+      final titleText = courseName.isNotEmpty ? courseName : cls.name;
+      final hasRoom = cls.room != null && cls.room!.trim().isNotEmpty;
+      final summary = _summaryByClass[cls.id];
+
+      final String wrongSummaryText;
+      final Color wrongSummaryColor;
+      if (_isLoadingSummary && summary == null) {
+        wrongSummaryText = 'Đang tổng hợp...';
+        wrongSummaryColor = MethusSubpageAppBar.textMuted;
+      } else if (_summaryError != null && summary == null) {
+        wrongSummaryText = 'Nhấn để xem chi tiết';
+        wrongSummaryColor = MethusSubpageAppBar.textMuted;
+      } else if (summary == null) {
+        wrongSummaryText = 'Chưa có bài hoàn thành';
+        wrongSummaryColor = MethusSubpageAppBar.textMuted;
+      } else if (summary.totalWrongQuestions > 0) {
+        wrongSummaryText =
+            '${summary.totalWrongQuestions} câu sai (${summary.assignmentsWithWrongCount} bài)';
+        wrongSummaryColor = const Color(0xFFB91C1C);
+      } else if (summary.completedQuizCount > 0) {
+        wrongSummaryText =
+            'Không có câu sai (${summary.completedQuizCount} bài đã làm)';
+        wrongSummaryColor = const Color(0xFF15803D);
+      } else if (summary.pendingVivaCount > 0) {
+        wrongSummaryText =
+            'Còn ${summary.pendingVivaCount} bài chưa xong vấn đáp';
+        wrongSummaryColor = const Color(0xFFB45309);
+      } else {
+        wrongSummaryText = 'Chưa có bài hoàn thành';
+        wrongSummaryColor = MethusSubpageAppBar.textMuted;
+      }
+
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
+            leading: CircleAvatar(
+              backgroundColor: _studentGreen.withValues(alpha: 0.14),
+              foregroundColor: _studentGreen,
+              child: Text('$orderNumber'),
+            ),
+            title: Text(
+              titleText,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _infoLine('Mã lớp:', cls.codeLabel),
+                  _infoLine('Tên lớp:', cls.name),
+                  _infoLine('Học kì:', cls.semester),
+                  if (hasRoom) _infoLine('Phòng:', cls.room!.trim()),
+                  _infoLine(
+                    'Câu sai:',
+                    wrongSummaryText,
+                    valueColor: wrongSummaryColor,
+                    valueWeight: FontWeight.w600,
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            if (store.wrongQuestions.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    'Chưa có câu sai nào. Hoàn thành phiên luyện thi F02 để hệ thống phân tích điểm yếu.',
-                  ),
-                ),
-              )
-            else
-              ...store.wrongQuestions.map(
-                (item) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Chip(
-                                label: Text('${item.subject} • ${item.topic}'),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              const Spacer(),
-                              Text(
-                                'Hiểu bản chất: ${item.understandingPercent}%',
-                                style: theme.textTheme.labelSmall,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            item.prompt,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Bài làm trước: ${item.studentAnswer}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.error,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text('Gợi ý chuẩn: ${item.correctSolution}'),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              FilterChip(
-                                selected: item.reviewed,
-                                label: Text(
-                                  item.reviewed ? 'Đã ôn xong' : 'Đánh dấu đã ôn',
-                                ),
-                                onSelected: (_) =>
-                                    store.toggleWrongQuestionReviewed(item.id),
-                              ),
-                              const Spacer(),
-                              TextButton.icon(
-                                onPressed: () =>
-                                    widget.onRetryTopic(item.topic),
-                                icon: const Icon(Icons.replay_rounded),
-                                label: const Text('Luyện lại'),
-                              ),
-                            ],
-                          ),
-                        ],
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              unawaited(
+                Navigator.of(context)
+                    .push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => StudentClassWrongAssignmentsScreen(
+                          classModel: cls,
+                          studentProfile: widget.studentProfile,
+                          assignmentsService: _assignmentsService,
+                          submissionsService: _submissionsService,
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 20),
-            Text(
-              'Hỏi đáp với Giảng viên / Gia sư AI',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: _selectedSubject,
-                      decoration: const InputDecoration(labelText: 'Môn học'),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Giải tích 1',
-                          child: Text('Giải tích 1'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Giải tích 2',
-                          child: Text('Giải tích 2'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Đại số tuyến tính',
-                          child: Text('Đại số tuyến tính'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _selectedSubject = v);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _questionCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Nhập câu hỏi cần giải đáp',
-                        hintText:
-                            'VD: Em chưa rõ bước đổi cận trong tích phân xác định...',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    FilledButton.icon(
-                      onPressed: _sendQuestion,
-                      icon: const Icon(Icons.send_rounded),
-                      label: const Text('Gửi câu hỏi'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            ...visibleQa.map(
-              (qa) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${qa.studentName} • ${qa.subject}',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text(switch (qa.status) {
-                                QaModerationStatus.approved => 'Đã duyệt',
-                                QaModerationStatus.merged => 'Đã gộp',
-                                QaModerationStatus.hidden => 'Đã ẩn',
-                                QaModerationStatus.pending => 'Chờ duyệt',
-                              }),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(qa.question),
-                        if (qa.answer != null && qa.answer!.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF0FDF4),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text('Phản hồi GV: ${qa.answer}'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+                    )
+                    .then((_) {
+                      if (mounted) unawaited(_loadSummary());
+                    }),
+              );
+            },
+          ),
+        ),
+      );
+    }).toList();
+  }
+}
+
+class _ClassWrongSummary {
+  const _ClassWrongSummary({
+    this.totalAssignments = 0,
+    this.completedQuizCount = 0,
+    this.assignmentsWithWrongCount = 0,
+    this.totalWrongQuestions = 0,
+    this.pendingVivaCount = 0,
+  });
+
+  final int totalAssignments;
+  final int completedQuizCount;
+  final int assignmentsWithWrongCount;
+  final int totalWrongQuestions;
+  final int pendingVivaCount;
+
+  _ClassWrongSummary copyWith({
+    int? totalAssignments,
+    int? completedQuizCount,
+    int? assignmentsWithWrongCount,
+    int? totalWrongQuestions,
+    int? pendingVivaCount,
+  }) {
+    return _ClassWrongSummary(
+      totalAssignments: totalAssignments ?? this.totalAssignments,
+      completedQuizCount: completedQuizCount ?? this.completedQuizCount,
+      assignmentsWithWrongCount:
+          assignmentsWithWrongCount ?? this.assignmentsWithWrongCount,
+      totalWrongQuestions: totalWrongQuestions ?? this.totalWrongQuestions,
+      pendingVivaCount: pendingVivaCount ?? this.pendingVivaCount,
     );
   }
 }

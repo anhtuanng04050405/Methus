@@ -399,6 +399,33 @@ class StudentQuizSubmissionData {
       autoScore: roundedScore,
     );
   }
+
+  /// Trả về danh sách các câu hỏi học sinh làm sai hoặc chưa chọn đáp án.
+  List<ExamQuestion> wrongQuestionsFrom(List<ExamQuestion> questions) {
+    return questions.where((q) {
+      final right = q.correctLabel?.trim().toUpperCase();
+      if (right == null || right.isEmpty) return false;
+      final picked = selectedFor(q.number)?.trim().toUpperCase();
+      return picked == null || picked.isEmpty || picked != right;
+    }).toList();
+  }
+}
+
+/// Sắp xếp danh sách bài tập theo `created_at` tăng dần (cũ nhất đứng trước),
+/// dự phòng theo `assignmentCode` khi thiếu `createdAt`.
+List<AssignmentModel> sortAssignmentsByCreatedAt(
+  Iterable<AssignmentModel> items,
+) {
+  return List<AssignmentModel>.from(items)..sort((a, b) {
+    final aTime = a.createdAt;
+    final bTime = b.createdAt;
+    if (aTime != null && bTime != null) {
+      return aTime.compareTo(bTime);
+    }
+    if (aTime != null) return -1;
+    if (bTime != null) return 1;
+    return (a.assignmentCode ?? 0).compareTo(b.assignmentCode ?? 0);
+  });
 }
 
 /// Lấy điểm hiệu lực của một bài nộp: ưu tiên điểm giảng viên lưu trong DB (`sub.score`),
