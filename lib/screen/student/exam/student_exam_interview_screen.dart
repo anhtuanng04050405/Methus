@@ -20,6 +20,7 @@ class StudentExamInterviewScreen extends StatefulWidget {
     this.justSubmitted = false,
     this.autoSubmitted = false,
     this.submitReason,
+    this.onCompleted,
   });
 
   final AssignmentModel assignment;
@@ -29,6 +30,7 @@ class StudentExamInterviewScreen extends StatefulWidget {
   final bool justSubmitted;
   final bool autoSubmitted;
   final String? submitReason;
+  final VoidCallback? onCompleted;
 
   @override
   State<StudentExamInterviewScreen> createState() =>
@@ -42,6 +44,7 @@ class _StudentExamInterviewScreenState
   late final TextEditingController _interviewAnswerCtrl;
   final ValueNotifier<double> _scrollProgress = ValueNotifier<double>(0);
   bool _isSaving = false;
+  bool _hasCompleted = false;
 
   @override
   void initState() {
@@ -107,6 +110,8 @@ class _StudentExamInterviewScreenState
         interviewCompletedAt: now,
       );
       if (!mounted) return;
+      _hasCompleted = true;
+      widget.onCompleted?.call();
       Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -126,13 +131,24 @@ class _StudentExamInterviewScreenState
     final wasAutoSubmitted =
         widget.autoSubmitted || (quizData?.autoSubmitted ?? false);
 
-    return Scaffold(
-      backgroundColor: MethusSubpageAppBar.bgSurface,
-      appBar: MethusSubpageAppBar(
-        title: 'Vấn đáp AI',
-        subtitle: widget.assignment.title,
-        scrollProgress: _scrollProgress,
-      ),
+    return PopScope(
+      canPop: _hasCompleted,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          showErrorMessageSnackBar(
+            context,
+            'Bạn bắt buộc phải hoàn thành phần vấn đáp trước khi thoát.',
+          );
+        }
+      },
+      child: Scaffold(
+        backgroundColor: MethusSubpageAppBar.bgSurface,
+        appBar: MethusSubpageAppBar(
+          title: 'Vấn đáp AI',
+          subtitle: widget.assignment.title,
+          scrollProgress: _scrollProgress,
+          showBackButton: false,
+        ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -313,6 +329,7 @@ class _StudentExamInterviewScreenState
             ),
           ),
         ),
+      ),
       ),
     );
   }

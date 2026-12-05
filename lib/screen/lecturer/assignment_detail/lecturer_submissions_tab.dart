@@ -3,6 +3,7 @@ import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
+import 'package:demo_app/widgets/latex_text.dart';
 import 'package:flutter/material.dart';
 
 /// Tab "Bài nộp của học sinh" trên màn hình chi tiết kíp thi của Giảng viên.
@@ -547,9 +548,21 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'Câu ${q.number} (Đúng / Sai). ${q.question}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  child: LatexText(
+                    q.question,
+                    prefixSpan: TextSpan(
+                      text: 'Câu ${q.number}. ',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: MethusSubpageAppBar.forestGreen,
+                      ),
+                    ),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.45,
+                      fontWeight: FontWeight.w400,
+                      color: MethusSubpageAppBar.textPrimary,
+                    ),
                   ),
                 ),
                 Container(
@@ -590,11 +603,20 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
                   final isMatched = pick != null && pick == opt.isCorrect;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      '${opt.label}. ${opt.text}  [Đáp án: ${opt.isCorrect ? 'Đúng' : 'Sai'}]'
-                      '${pick == null ? '  • Bỏ trống' : '  ← Học sinh: ${pick ? 'Đúng' : 'Sai'}'}',
+                    child: LatexText(
+                      opt.text,
+                      prefixSpan: TextSpan(
+                        text: '${opt.label}. ',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      suffixSpan: TextSpan(
+                        text:
+                            '  [Đáp án: ${opt.isCorrect ? 'Đúng' : 'Sai'}]'
+                            '${pick == null ? '  • Bỏ trống' : '  ← Học sinh: ${pick ? 'Đúng' : 'Sai'}'}',
+                      ),
                       style: TextStyle(
                         fontSize: 13,
+                        height: 1.4,
                         fontWeight: FontWeight.w500,
                         color: pick == null
                             ? MethusSubpageAppBar.textMuted
@@ -629,9 +651,21 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  'Câu ${q.number}. ${q.question}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                child: LatexText(
+                  q.question,
+                  prefixSpan: TextSpan(
+                    text: 'Câu ${q.number}. ',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: MethusSubpageAppBar.forestGreen,
+                    ),
+                  ),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    fontWeight: FontWeight.w400,
+                    color: MethusSubpageAppBar.textPrimary,
+                  ),
                 ),
               ),
               Container(
@@ -667,12 +701,20 @@ class StudentSubmissionDetailSheet extends StatelessWidget {
           for (final opt in q.options)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                '${opt.label}. ${opt.text}'
-                '${opt.isCorrect ? '  [Đáp án đúng]' : ''}'
-                '${picked == opt.label.toUpperCase() ? '  ← Học sinh chọn' : ''}',
+              child: LatexText(
+                opt.text,
+                prefixSpan: TextSpan(
+                  text: '${opt.label}. ',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                suffixSpan: TextSpan(
+                  text:
+                      '${opt.isCorrect ? '  [Đáp án đúng]' : ''}'
+                      '${picked == opt.label.toUpperCase() ? '  ← Học sinh chọn' : ''}',
+                ),
                 style: TextStyle(
                   fontSize: 13,
+                  height: 1.4,
                   fontWeight:
                       (opt.isCorrect || picked == opt.label.toUpperCase())
                       ? FontWeight.w600

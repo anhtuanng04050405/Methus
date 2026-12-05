@@ -15,6 +15,7 @@ class MethusSubpageAppBar extends StatelessWidget
     this.scrollProgress,
     this.onBack,
     this.trailingWidget,
+    this.showBackButton = true,
   });
 
   final String title;
@@ -22,6 +23,7 @@ class MethusSubpageAppBar extends StatelessWidget
   final ValueListenable<double>? scrollProgress;
   final VoidCallback? onBack;
   final Widget? trailingWidget;
+  final bool showBackButton;
 
   static const Color bgSurface = Color(0xFFF7F8F7);
   static const Color appBarTint = Color(0xFFDBEDDB);
@@ -45,20 +47,22 @@ class MethusSubpageAppBar extends StatelessWidget
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 960),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 16, 8),
+              padding: EdgeInsets.fromLTRB(showBackButton ? 4 : 16, 8, 16, 8),
               child: Row(
                 children: [
-                  IconButton(
-                    tooltip: 'Quay lại',
-                    onPressed:
-                        onBack ?? () => Navigator.of(context).maybePop(),
-                    icon: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: textPrimary,
+                  if (showBackButton) ...[
+                    IconButton(
+                      tooltip: 'Quay lại',
+                      onPressed:
+                          onBack ?? () => Navigator.of(context).maybePop(),
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: textPrimary,
+                      ),
+                      visualDensity: VisualDensity.compact,
                     ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  const SizedBox(width: 2),
+                    const SizedBox(width: 2),
+                  ],
                   Container(
                     width: 34,
                     height: 34,

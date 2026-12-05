@@ -660,7 +660,9 @@ class _AuthPageState extends State<AuthPage> {
                           const CircularProgressIndicator(),
                           const SizedBox(height: 12),
                           Text(
-                            'Đang kiểm tra tài khoản $_selectedRoleLabel...',
+                            _isSigningIn
+                                ? 'Đang kiểm tra tài khoản...'
+                                : 'Đang kiểm tra tài khoản $_selectedRoleLabel...',
                             style: theme.textTheme.bodyMedium,
                           ),
                         ],

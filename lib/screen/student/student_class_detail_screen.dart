@@ -187,6 +187,12 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
       return;
     }
 
+    final confirmed = await _showStartExamConfirmationDialog(
+      assignment,
+      config,
+    );
+    if (confirmed != true || !mounted) return;
+
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => StudentExamTakingScreen(
@@ -194,6 +200,9 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
           examConfig: config,
           studentProfile: widget.studentProfile,
           submissionsService: _submissionsService,
+          onInterviewCompleted: () {
+            if (mounted) unawaited(_loadData());
+          },
         ),
       ),
     );
@@ -201,6 +210,101 @@ class _StudentClassDetailScreenState extends State<StudentClassDetailScreen> {
     if (mounted) {
       await _loadData();
     }
+  }
+
+  Future<bool?> _showStartExamConfirmationDialog(
+    AssignmentModel assignment,
+    AssignmentExamConfig config,
+  ) {
+    final student = widget.studentProfile;
+    final cls = widget.classModel;
+    final windowText = (config.openAt != null && config.closeAt != null)
+        ? '${formatDateTimeVi(config.openAt)} – ${formatDateTimeVi(config.closeAt)}'
+        : 'Đang mở';
+
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text(
+          'Xác nhận vào làm bài thi',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Thông tin thí sinh',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  color: MethusSubpageAppBar.forestGreen,
+                ),
+              ),
+              const SizedBox(height: 6),
+              _buildInfoLine('Họ và tên:', student.fullName),
+              _buildInfoLine('MSSV:', student.studentCodeText),
+              _buildInfoLine('Email:', student.email),
+              const Divider(height: 20, color: MethusSubpageAppBar.cardBorder),
+              const Text(
+                'Thông tin kíp thi',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  color: MethusSubpageAppBar.forestGreen,
+                ),
+              ),
+              const SizedBox(height: 6),
+              _buildInfoLine('Lớp học:', cls.name),
+              _buildInfoLine('Kíp thi:', assignment.title),
+              _buildInfoLine(
+                'Số câu hỏi:',
+                '${config.questions.length} câu',
+              ),
+              _buildInfoLine(
+                'Thời gian làm bài:',
+                '${config.durationMinutes} phút',
+              ),
+              _buildInfoLine('Khung giờ:', windowText),
+              _buildInfoLine('Điểm tối đa:', '${assignment.maxScore}'),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: const Text(
+                  'Lưu ý: Mỗi thí sinh chỉ được làm 1 lần. Sau khi nộp bài, bạn bắt buộc phải hoàn thành phần vấn đáp trước khi rời khỏi màn hình.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.4,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Huỷ'),
+          ),
+          TextButton(
+            key: const ValueKey('confirmStartExamButton'),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: MethusSubpageAppBar.forestGreen,
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            child: const Text('Xác nhận'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildInfoLine(

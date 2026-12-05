@@ -167,18 +167,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   }
 
   void _openSettings() {
-    unawaited(
-      Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => AccountSettingsScreen(
-            profile: widget.profile,
-            profilesService: _profilesService,
-            onProfileUpdated: widget.onProfileUpdated,
-            onSignOut: widget.onSignOut,
-          ),
-        ),
-      ),
-    );
+    _scrollProgress.value = 0.0;
+    setState(() => _navIndex = 3);
   }
 
   @override
@@ -198,11 +188,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       bottomNavigationBar: MethusFloatingNavBar(
         selectedIndex: _navIndex,
         onDestinationSelected: (idx) {
-          // Mục "Cài đặt" (index 3) mở màn hình Cài đặt tài khoản thay vì đổi tab.
-          if (idx == 3) {
-            _openSettings();
-            return;
-          }
           _scrollProgress.value = 0.0;
           setState(() => _navIndex = idx);
         },
@@ -234,13 +219,20 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         child: switch (_navIndex) {
           0 => _buildDashboardTab(context),
           1 => _buildClassesTab(context),
-          _ => StudentWrongQuestionsView(
+          2 => StudentWrongQuestionsView(
             studentProfile: widget.profile,
             enrollments: _enrollments,
             isLoadingClasses: _isLoading,
             onRefreshClasses: _loadClasses,
             assignmentsService: widget.assignmentsService,
             submissionsService: widget.submissionsService,
+          ),
+          _ => AccountSettingsScreen(
+            profile: widget.profile,
+            profilesService: _profilesService,
+            onProfileUpdated: widget.onProfileUpdated,
+            onSignOut: widget.onSignOut,
+            embedded: true,
           ),
         },
       ),

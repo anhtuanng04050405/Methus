@@ -16,12 +16,14 @@ class AccountSettingsScreen extends StatefulWidget {
     required this.onProfileUpdated,
     required this.onSignOut,
     this.profilesService,
+    this.embedded = false,
   });
 
   final UserProfile profile;
   final Future<void> Function() onProfileUpdated;
   final Future<void> Function() onSignOut;
   final ProfilesService? profilesService;
+  final bool embedded;
 
   @override
   State<AccountSettingsScreen> createState() => _AccountSettingsScreenState();
@@ -45,6 +47,14 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     super.initState();
     _profilesService = widget.profilesService ?? ProfilesService();
     _nameCtrl = TextEditingController(text: widget.profile.fullName);
+  }
+
+  @override
+  void didUpdateWidget(covariant AccountSettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.fullName != widget.profile.fullName && !_isSaving) {
+      _nameCtrl.text = widget.profile.fullName;
+    }
   }
 
   @override
@@ -86,7 +96,11 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       await widget.onProfileUpdated();
       if (!mounted) return;
       showInfoSnackBar(context, 'Đã cập nhật thông tin tài khoản.');
-      Navigator.of(context).pop(true);
+      if (widget.embedded) {
+        setState(() => _isSaving = false);
+      } else {
+        Navigator.of(context).pop(true);
+      }
     } catch (error) {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -101,18 +115,11 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     final avatarUrl = profile.avatarUrl?.trim();
     final hasGoogleAvatar = avatarUrl != null && avatarUrl.isNotEmpty;
 
-    return Scaffold(
-      backgroundColor: _bgSurface,
-      appBar: MethusSubpageAppBar(
-        title: 'Cài đặt tài khoản',
-        scrollProgress: _scrollProgress,
-      ),
-      body: SafeArea(
-        child: NotificationListener<ScrollNotification>(
-          onNotification: _handleScrollNotification,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-          child: Center(
+    final content = SingleChildScrollView(
+      padding: widget.embedded
+          ? const EdgeInsets.fromLTRB(20, 16, 20, 108)
+          : const EdgeInsets.all(20),
+      child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: Form(
@@ -281,7 +288,9 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                               style: TextStyle(color: Color(0xFFDC2626)),
                             ),
                             onTap: () async {
-                              Navigator.of(context).pop();
+                              if (!widget.embedded) {
+                                Navigator.of(context).pop();
+                              }
                               await widget.onSignOut();
                             },
                           ),
@@ -293,8 +302,23 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
               ),
             ),
           ),
-        ),
+        );
+
+    if (widget.embedded) {
+      return content;
+    }
+
+    return Scaffold(
+      backgroundColor: _bgSurface,
+      appBar: MethusSubpageAppBar(
+        title: 'Cài đặt tài khoản',
+        scrollProgress: _scrollProgress,
       ),
+      body: SafeArea(
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: content,
+        ),
       ),
     );
   }

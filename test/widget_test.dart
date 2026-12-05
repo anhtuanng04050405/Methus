@@ -4,15 +4,17 @@ import 'dart:io';
 import 'package:demo_app/config/supabase_config.dart';
 import 'package:demo_app/l10n/vi_supabase_auth_localizations.dart';
 import 'package:demo_app/main.dart';
+import 'package:demo_app/screen/account_settings_screen.dart';
 import 'package:demo_app/screen/auth_error_screen.dart';
-import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_viva_review_screen.dart';
+import 'package:demo_app/screen/methus_floating_nav_bar.dart';
+import 'package:demo_app/screen/lecturer/assignment_detail/lecturer_interview_review_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_assignment_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_class_detail_screen.dart';
 import 'package:demo_app/screen/lecturer/lecturer_home_screen.dart';
+import 'package:demo_app/screen/student/exam/student_exam_interview_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_result_screen.dart';
 import 'package:demo_app/screen/student/exam/student_exam_taking_screen.dart';
-import 'package:demo_app/screen/student/exam/student_exam_viva_screen.dart';
-import 'package:demo_app/screen/student/exam/student_viva_review_screen.dart';
+import 'package:demo_app/screen/student/exam/student_interview_review_screen.dart';
 import 'package:demo_app/screen/student/student_class_detail_screen.dart';
 import 'package:demo_app/screen/student/student_home_screen.dart';
 import 'package:demo_app/screen/student/student_practice_flow_screen.dart';
@@ -23,13 +25,15 @@ import 'package:demo_app/services/assignments_service.dart';
 import 'package:demo_app/services/class_students_service.dart';
 import 'package:demo_app/services/classes_service.dart';
 import 'package:demo_app/services/courses_service.dart';
+import 'package:demo_app/services/interview_answers_service.dart';
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
-import 'package:demo_app/services/viva_answers_service.dart';
 import 'package:demo_app/utils/exam_session_docx_parser.dart';
 import 'package:demo_app/utils/learning_hub_store.dart';
 import 'package:demo_app/utils/student_excel_parser.dart';
+import 'package:demo_app/widgets/latex_text.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -251,7 +255,7 @@ class _MockSupabaseServer {
       };
       return jsonResponse(expectsSingle ? row : [row]);
     }
-    if (path.contains('/rest/v1/viva_answers')) {
+    if (path.contains('/rest/v1/interview_answers')) {
       return jsonResponse(expectsSingle ? <String, dynamic>{} : <Object>[]);
     }
     if (path.endsWith('/user') && request.method == 'GET') {
@@ -1009,8 +1013,15 @@ void main() {
       expect(startButtons[0].onPressed, isNull);
       expect(startButtons[1].onPressed, isNotNull);
 
-      // Nhấn Làm bài ở kíp đang mở -> chuyển sang trang làm bài.
+      // Nhấn Làm bài ở kíp đang mở -> hiện dialog xác nhận thông tin thí sinh & kíp thi.
       await tester.tap(find.widgetWithText(FilledButton, 'Làm bài').at(1));
+      await tester.pumpAndSettle();
+      expect(find.text('Xác nhận vào làm bài thi'), findsOneWidget);
+      expect(find.text('Thông tin thí sinh'), findsOneWidget);
+      expect(find.text('Thông tin kíp thi'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Xác nhận'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Xác nhận'));
       await tester.pumpAndSettle();
       expect(find.byType(StudentExamTakingScreen), findsOneWidget);
 
@@ -1025,24 +1036,23 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Nộp bài').last);
       await tester.pumpAndSettle();
 
-      // Tự động chuyển sang trang Vấn đáp AI trước khi cho xem điểm.
-      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
-      expect(find.byKey(const ValueKey('completeVivaButton')), findsOneWidget);
+      // Tự động chuyển sang trang Vấn đáp AI và bắt buộc hoàn thành (không có nút back, không thể pop).
+      expect(find.byType(StudentExamInterviewScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('completeInterviewButton')), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
 
-      // Nếu thoát ra trước khi bấm Hoàn thành -> trạng thái "Chưa làm xong vấn đáp", ẩn điểm.
-      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      final interviewCtx = tester.element(find.byType(StudentExamInterviewScreen));
+      await Navigator.of(interviewCtx).maybePop();
       await tester.pumpAndSettle();
-      expect(find.textContaining('Chưa làm xong vấn đáp'), findsOneWidget);
-      expect(
-        find.textContaining('Bạn chỉ có thể xem khi làm xong vấn đáp'),
-        findsOneWidget,
-      );
-      expect(find.widgetWithText(FilledButton, 'Làm vấn đáp'), findsOneWidget);
+      expect(find.byType(StudentExamInterviewScreen), findsOneWidget);
+      ScaffoldMessenger.of(interviewCtx).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
 
-      // Vào lại trang Vấn đáp AI và bấm nút "Hoàn thành" để thoát ra & mở khoá điểm.
-      await tester.tap(find.widgetWithText(FilledButton, 'Làm vấn đáp'));
+      // Bấm nút "Hoàn thành" để thoát ra & mở khoá điểm.
+      final completeBtn = find.byKey(const ValueKey('completeInterviewButton'));
+      await tester.ensureVisible(completeBtn);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('completeVivaButton')));
+      await tester.tap(completeBtn);
       await tester.pumpAndSettle();
 
       // Quay lại danh sách -> trạng thái "Đã hoàn thành", hiện điểm 5.0/10.0 và nút "Xem bài làm".
@@ -1097,7 +1107,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
 
-      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
+      expect(find.byType(StudentExamInterviewScreen), findsOneWidget);
       expect(
         find.textContaining('hệ thống đã tự động thu bài'),
         findsOneWidget,
@@ -1145,7 +1155,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
 
-      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
+      expect(find.byType(StudentExamInterviewScreen), findsOneWidget);
       expect(
         find.textContaining('Phát hiện thoát màn hình làm bài'),
         findsOneWidget,
@@ -1251,7 +1261,7 @@ void main() {
         content: const StudentQuizSubmissionData(
           answers: {'1': 'A', '2': 'A'},
           autoScore: 5.0,
-          vivaCompleted: true,
+          interviewCompleted: true,
         ).encodeContent(),
       );
       // Bài 2 chưa hoàn thành vấn đáp
@@ -1261,7 +1271,7 @@ void main() {
         content: const StudentQuizSubmissionData(
           answers: {'1': 'B', '2': 'A'},
           autoScore: 0.0,
-          vivaCompleted: false,
+          interviewCompleted: false,
         ).encodeContent(),
       );
 
@@ -1375,7 +1385,7 @@ void main() {
         studentId: _studentId,
         content: const StudentQuizSubmissionData(
           answers: {'1': 'A'},
-          vivaCompleted: true,
+          interviewCompleted: true,
         ).encodeContent(),
       );
       // Bài 2 chưa xong vấn đáp -> chưa tính hoàn thành
@@ -1384,7 +1394,7 @@ void main() {
         studentId: _studentId,
         content: const StudentQuizSubmissionData(
           answers: {'1': 'B'},
-          vivaCompleted: false,
+          interviewCompleted: false,
         ).encodeContent(),
       );
 
@@ -1485,7 +1495,7 @@ void main() {
         content: const StudentQuizSubmissionData(
           answers: {'1': 'A'},
           autoScore: 10.0,
-          vivaCompleted: true,
+          interviewCompleted: true,
         ).encodeContent(),
       );
 
@@ -1508,7 +1518,7 @@ void main() {
       await tester.tap(find.text('Xem lại vấn đáp'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(StudentVivaReviewScreen), findsOneWidget);
+      expect(find.byType(StudentInterviewReviewScreen), findsOneWidget);
       expect(find.text('Đánh giá của AI'), findsOneWidget);
       expect(find.text('Đang phát triển'), findsAtLeastNWidgets(1));
 
@@ -1530,15 +1540,15 @@ void main() {
         content: const StudentQuizSubmissionData(
           answers: {'1': 'A'},
           autoScore: 10.0,
-          vivaCompleted: true,
-          vivaRecords: [
-            VivaQuestionRecord(
+          interviewCompleted: true,
+          interviewRecords: [
+            InterviewQuestionRecord(
               number: 1,
               question: 'Vì sao lim(sin x / x) = 1?',
               studentAnswer: 'Vì sin x ~ x khi x -> 0.',
               isCorrect: true,
             ),
-            VivaQuestionRecord(
+            InterviewQuestionRecord(
               number: 2,
               question: 'Có dùng tương đương sin(3x) ~ 3x trong hiệu được không?',
               studentAnswer: 'Có thể thay trực tiếp.',
@@ -1617,7 +1627,7 @@ void main() {
         maxScore: 10,
       );
       final fakeSubmissions = _FakeSubmissionsService();
-      final fakeVivaAnswers = _FakeVivaAnswersService();
+      final fakeVivaAnswers = _FakeInterviewAnswersService();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1642,7 +1652,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Sau khi nộp sang màn hình Vấn đáp AI -> nhập bài làm vấn đáp và bấm Hoàn thành
-      expect(find.byType(StudentExamVivaScreen), findsOneWidget);
+      expect(find.byType(StudentExamInterviewScreen), findsOneWidget);
       final subAfterQuiz = await fakeSubmissions.getByAssignmentAndStudent(
         assignmentId: assignment.id,
         studentId: _studentId,
@@ -1653,28 +1663,28 @@ void main() {
       );
 
       await tester.enterText(
-        find.byKey(const ValueKey('vivaAnswerField')),
+        find.byKey(const ValueKey('interviewAnswerField')),
         'Em chứng minh mệnh đề A đúng vì 2 + 2 = 4.',
       );
       // Mở VivaScreen trực tiếp với fakeVivaAnswers để xác nhận lưu viva_answers
       await tester.pumpWidget(
         MaterialApp(
           key: UniqueKey(),
-          home: StudentExamVivaScreen(
+          home: StudentExamInterviewScreen(
             assignment: assignment,
             submission: subAfterQuiz,
             submissionsService: fakeSubmissions,
-            vivaAnswersService: fakeVivaAnswers,
+            interviewAnswersService: fakeVivaAnswers,
           ),
         ),
       );
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.byKey(const ValueKey('vivaAnswerField')),
+        find.byKey(const ValueKey('interviewAnswerField')),
         'Em chứng minh mệnh đề A đúng vì 2 + 2 = 4.',
       );
-      await tester.ensureVisible(find.byKey(const ValueKey('completeVivaButton')));
-      await tester.tap(find.byKey(const ValueKey('completeVivaButton')));
+      await tester.ensureVisible(find.byKey(const ValueKey('completeInterviewButton')));
+      await tester.tap(find.byKey(const ValueKey('completeInterviewButton')));
       await tester.pumpAndSettle();
 
       final savedViva = await fakeVivaAnswers.getBySubmission(subAfterQuiz.id);
@@ -1686,14 +1696,14 @@ void main() {
 
       // Giảng viên vào Bài nộp của học sinh -> bấm Xem vấn đáp -> thấy bài làm vấn đáp của học sinh
       final completedSub = (await fakeSubmissions.getById(subAfterQuiz.id))!;
-      expect(completedSub.vivaCompleted, isTrue);
+      expect(completedSub.interviewCompleted, isTrue);
       await tester.pumpWidget(
         MaterialApp(
           key: UniqueKey(),
           home: LecturerAssignmentDetailScreen(
             assignment: assignment,
             submissionsService: fakeSubmissions,
-            vivaAnswersService: fakeVivaAnswers,
+            interviewAnswersService: fakeVivaAnswers,
           ),
         ),
       );
@@ -1706,13 +1716,105 @@ void main() {
       await tester.tap(find.text('Xem vấn đáp'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(LecturerVivaReviewScreen), findsOneWidget);
+      expect(find.byType(LecturerInterviewReviewScreen), findsOneWidget);
       expect(
         find.textContaining('Em chứng minh mệnh đề A đúng vì 2 + 2 = 4.'),
         findsOneWidget,
       );
     },
   );
+
+  testWidgets('LatexText renders inline/display LaTeX and falls back safely on invalid syntax', (
+    tester,
+  ) async {
+    final segments = parseLatexSegments(
+      r'Xét giới hạn $\lim\limits_{x \to 0^+} x^a (\ln x)^b$ với $(a, b)$',
+    );
+    expect(segments.where((s) => s.isMath).length, 2);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LatexText(
+                r'Xét giới hạn $\lim\limits_{x \to 0^+} x^a (\ln x)^b$ với $(a, b)$ sau:',
+                prefixSpan: TextSpan(
+                  text: 'Câu 5. ',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                style: TextStyle(fontWeight: FontWeight.w400),
+              ),
+              LatexText(r'Lỗi cú pháp $\dfrac{1$ vẫn hiển thị an toàn'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Math), findsNWidgets(3));
+    expect(find.textContaining('Câu 5.'), findsOneWidget);
+  });
+
+  testWidgets('Settings tab keeps MethusFloatingNavBar visible for Student and Lecturer', (
+    tester,
+  ) async {
+    const student = UserProfile(
+      id: _studentId,
+      email: 'sv@gmail.com',
+      fullName: 'Nguyễn Anh Tuấn',
+      role: 'student',
+      studentCode: 100002,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StudentHomeScreen(
+          profile: student,
+          onSignOut: () async {},
+          onProfileUpdated: () async {},
+          classStudentsService: _FakeClassStudentsService(const []),
+          assignmentsService: _FakeAssignmentsService(const []),
+          submissionsService: _FakeSubmissionsService(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cài đặt'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AccountSettingsScreen), findsOneWidget);
+    expect(find.byType(MethusFloatingNavBar), findsOneWidget);
+    expect(find.text('Ảnh đại diện được đồng bộ từ tài khoản Google.'), findsOneWidget);
+
+    const lecturer = UserProfile(
+      id: _lecturerId,
+      email: 'gv@gmail.com',
+      fullName: 'Giảng viên A',
+      role: 'lecturer',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        home: LecturerHomeScreen(
+          profile: lecturer,
+          onSignOut: () async {},
+          onProfileUpdated: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cài đặt'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AccountSettingsScreen), findsOneWidget);
+    expect(find.byType(MethusFloatingNavBar), findsOneWidget);
+  });
 }
 
 class _FakeClassStudentsService extends ClassStudentsService {
@@ -1808,10 +1910,10 @@ class _FakeSubmissionsService extends SubmissionsService {
     Map<String, dynamic>? quizAnswers,
     double? autoScore,
     String? submitReason,
-    bool? vivaCompleted,
-    DateTime? vivaCompletedAt,
-    double? vivaScore,
-    String? vivaAiFeedback,
+    bool? interviewCompleted,
+    DateTime? interviewCompletedAt,
+    double? interviewScore,
+    String? interviewAiFeedback,
   }) async {
     final entry = _byKey.entries.firstWhere((e) => e.value.id == id);
     final old = entry.value;
@@ -1826,11 +1928,11 @@ class _FakeSubmissionsService extends SubmissionsService {
       submitReason: submitReason ?? old.submitReason,
       score: score ?? old.score,
       feedback: feedback ?? old.feedback,
-      vivaCompleted: vivaCompleted ?? old.vivaCompleted,
-      vivaCompletedAt: vivaCompletedAt ?? old.vivaCompletedAt,
-      vivaScore: vivaScore ?? old.vivaScore,
-      vivaAiFeedback: vivaAiFeedback ?? old.vivaAiFeedback,
-      vivaAnswers: old.vivaAnswers,
+      interviewCompleted: interviewCompleted ?? old.interviewCompleted,
+      interviewCompletedAt: interviewCompletedAt ?? old.interviewCompletedAt,
+      interviewScore: interviewScore ?? old.interviewScore,
+      interviewAiFeedback: interviewAiFeedback ?? old.interviewAiFeedback,
+      interviewAnswers: old.interviewAnswers,
       submittedAt: old.submittedAt,
       student: old.student,
     );
@@ -1839,24 +1941,24 @@ class _FakeSubmissionsService extends SubmissionsService {
   }
 }
 
-class _FakeVivaAnswersService extends VivaAnswersService {
-  final Map<String, List<VivaQuestionRecord>> _bySub = {};
+class _FakeInterviewAnswersService extends InterviewAnswersService {
+  final Map<String, List<InterviewQuestionRecord>> _bySub = {};
 
   @override
-  Future<List<VivaQuestionRecord>> getBySubmission(String submissionId) async =>
+  Future<List<InterviewQuestionRecord>> getBySubmission(String submissionId) async =>
       _bySub[submissionId] ?? const [];
 
   @override
-  Future<List<VivaQuestionRecord>> upsertAnswers({
+  Future<List<InterviewQuestionRecord>> upsertAnswers({
     required String submissionId,
-    required List<VivaQuestionRecord> records,
+    required List<InterviewQuestionRecord> records,
   }) async {
-    _bySub[submissionId] = List<VivaQuestionRecord>.from(records);
+    _bySub[submissionId] = List<InterviewQuestionRecord>.from(records);
     return _bySub[submissionId]!;
   }
 
   @override
-  Future<VivaQuestionRecord?> reviewAnswer({
+  Future<InterviewQuestionRecord?> reviewAnswer({
     required String submissionId,
     required int questionNumber,
     required String questionText,
@@ -1864,11 +1966,11 @@ class _FakeVivaAnswersService extends VivaAnswersService {
     String? expectedAnswer,
     String? lecturerFeedback,
   }) async {
-    final current = List<VivaQuestionRecord>.from(
+    final current = List<InterviewQuestionRecord>.from(
       _bySub[submissionId] ?? const [],
     );
     final idx = current.indexWhere((r) => r.number == questionNumber);
-    final updated = VivaQuestionRecord(
+    final updated = InterviewQuestionRecord(
       submissionId: submissionId,
       number: questionNumber,
       question: questionText,

@@ -1,6 +1,7 @@
 import 'package:demo_app/screen/methus_subpage_app_bar.dart';
 import 'package:demo_app/utils/exam_models.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
+import 'package:demo_app/widgets/latex_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -494,26 +495,21 @@ class LecturerExamSessionTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: 'Câu ${q.number}. ',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: MethusSubpageAppBar.forestGreen,
-                        ),
-                      ),
-                      TextSpan(
-                        text: q.question,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: MethusSubpageAppBar.textPrimary,
-                        ),
-                      ),
-                    ],
+                child: LatexText(
+                  q.question,
+                  prefixSpan: TextSpan(
+                    text: 'Câu ${q.number}. ',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: MethusSubpageAppBar.forestGreen,
+                    ),
                   ),
-                  style: const TextStyle(fontSize: 14.5, height: 1.35),
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    height: 1.45,
+                    fontWeight: FontWeight.w400,
+                    color: MethusSubpageAppBar.textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -592,11 +588,12 @@ class LecturerExamSessionTab extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
+                    child: LatexText(
                       opt.text,
                       style: TextStyle(
                         color: MethusSubpageAppBar.textPrimary,
                         fontSize: 13.5,
+                        height: 1.4,
                         fontWeight: (opt.isCorrect || q.isTrueFalse)
                             ? FontWeight.w600
                             : FontWeight.w400,

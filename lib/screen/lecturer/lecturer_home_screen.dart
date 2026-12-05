@@ -297,19 +297,8 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
   }
 
   void _openSettings() {
-    unawaited(
-      Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => AccountSettingsScreen(
-            profile: widget.profile,
-            onProfileUpdated: () async {
-              await widget.onProfileUpdated?.call();
-            },
-            onSignOut: widget.onSignOut,
-          ),
-        ),
-      ),
-    );
+    _scrollProgress.value = 0.0;
+    setState(() => _navIndex = 2);
   }
 
   @override
@@ -332,11 +321,6 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
       bottomNavigationBar: MethusFloatingNavBar(
         selectedIndex: _navIndex,
         onDestinationSelected: (idx) {
-          // Mục "Cài đặt" (index 2) mở màn hình Cài đặt tài khoản thay vì đổi tab.
-          if (idx == 2) {
-            _openSettings();
-            return;
-          }
           _scrollProgress.value = 0.0;
           setState(() => _navIndex = idx);
         },
@@ -388,7 +372,16 @@ class _LecturerHomeScreenState extends State<LecturerHomeScreen> {
                 ),
               ),
             Expanded(
-              child: _isLoading
+              child: _navIndex == 2
+                  ? AccountSettingsScreen(
+                      profile: widget.profile,
+                      onProfileUpdated: () async {
+                        await widget.onProfileUpdated?.call();
+                      },
+                      onSignOut: widget.onSignOut,
+                      embedded: true,
+                    )
+                  : _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : switch (_navIndex) {
                       0 => _buildDashboardTab(theme),

@@ -8,6 +8,7 @@ import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/services/submissions_service.dart';
 import 'package:demo_app/utils/exam_models.dart';
 import 'package:demo_app/utils/ui_feedback.dart';
+import 'package:demo_app/widgets/latex_text.dart';
 import 'package:flutter/material.dart';
 
 /// Trang làm bài thi trắc nghiệm toàn màn hình của Học sinh:
@@ -23,6 +24,7 @@ class StudentExamTakingScreen extends StatefulWidget {
     required this.studentProfile,
     this.submissionsService,
     this.overrideDurationForTest,
+    this.onInterviewCompleted,
   });
 
   final AssignmentModel assignment;
@@ -32,6 +34,7 @@ class StudentExamTakingScreen extends StatefulWidget {
 
   /// Tuỳ chọn chỉ dùng cho kiểm thử tự động để mô phỏng hết giờ nhanh.
   final Duration? overrideDurationForTest;
+  final VoidCallback? onInterviewCompleted;
 
   @override
   State<StudentExamTakingScreen> createState() =>
@@ -316,6 +319,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
             justSubmitted: true,
             autoSubmitted: autoSubmitted,
             submitReason: effectiveReason,
+            onCompleted: widget.onInterviewCompleted,
           ),
         ),
       );
@@ -510,49 +514,23 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: 'Câu ${q.number}. ',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: MethusSubpageAppBar.forestGreen,
-                        ),
-                      ),
-                      TextSpan(
-                        text: q.question,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: MethusSubpageAppBar.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  style: const TextStyle(fontSize: 14.5, height: 1.35),
-                ),
-              ),
-              if (q.isTrueFalse) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEDF6ED),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Text(
-                    'Đúng / Sai',
-                    style: TextStyle(
-                      fontSize: 11,
+                child: LatexText(
+                  q.question,
+                  prefixSpan: TextSpan(
+                    text: 'Câu ${q.number}. ',
+                    style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: MethusSubpageAppBar.forestGreen,
                     ),
                   ),
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    height: 1.45,
+                    fontWeight: FontWeight.w400,
+                    color: MethusSubpageAppBar.textPrimary,
+                  ),
                 ),
-              ],
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -601,9 +579,20 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            '${opt.label}. ${opt.text}',
+                          child: LatexText(
+                            opt.text,
+                            prefixSpan: TextSpan(
+                              text: '${opt.label}. ',
+                              style: TextStyle(
+                                fontWeight: picked == opt.label
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: MethusSubpageAppBar.textPrimary,
+                              ),
+                            ),
                             style: TextStyle(
+                              fontSize: 14,
+                              height: 1.4,
                               color: MethusSubpageAppBar.textPrimary,
                               fontWeight: picked == opt.label
                                   ? FontWeight.w600
@@ -649,11 +638,20 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              '${opt.label}. ${opt.text}',
+            child: LatexText(
+              opt.text,
+              prefixSpan: TextSpan(
+                text: '${opt.label}. ',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: MethusSubpageAppBar.textPrimary,
+                ),
+              ),
               style: const TextStyle(
                 color: MethusSubpageAppBar.textPrimary,
                 fontSize: 13.5,
+                height: 1.4,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),

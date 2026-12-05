@@ -14,9 +14,9 @@ DROP FUNCTION IF EXISTS public.handle_new_user() CASCADE;
 DROP FUNCTION IF EXISTS public.sync_profile_student_code() CASCADE;
 DROP FUNCTION IF EXISTS public.set_updated_at() CASCADE;
 DROP FUNCTION IF EXISTS public.guard_submission_fields() CASCADE;
-DROP FUNCTION IF EXISTS public.guard_viva_answer_fields() CASCADE;
-DROP FUNCTION IF EXISTS public.is_viva_submission_owner(UUID) CASCADE;
-DROP FUNCTION IF EXISTS public.is_viva_submission_lecturer(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.guard_interview_answer_fields() CASCADE;
+DROP FUNCTION IF EXISTS public.is_interview_submission_owner(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.is_interview_submission_lecturer(UUID) CASCADE;
 DROP FUNCTION IF EXISTS public.sync_initial_profile(TEXT, TEXT) CASCADE;
 DROP FUNCTION IF EXISTS public.abort_unregistered_oauth_signin() CASCADE;
 DROP FUNCTION IF EXISTS public.add_student_to_class_by_code(UUID, VARCHAR) CASCADE;
@@ -32,6 +32,7 @@ DROP FUNCTION IF EXISTS public.generate_course_code() CASCADE;
 DROP FUNCTION IF EXISTS public.generate_class_code() CASCADE;
 DROP FUNCTION IF EXISTS public.generate_assignment_code() CASCADE;
 
+DROP TABLE IF EXISTS public.interview_answers CASCADE;
 DROP TABLE IF EXISTS public.viva_answers CASCADE;
 DROP TABLE IF EXISTS public.submissions CASCADE;
 DROP TABLE IF EXISTS public.assignments CASCADE;
@@ -140,17 +141,17 @@ CREATE TABLE public.submissions (
         CHECK (submit_reason IS NULL OR submit_reason IN ('manual', 'timeout', 'left_screen')),
     score NUMERIC(5,2) CHECK (score IS NULL OR score >= 0),
     feedback TEXT,
-    viva_completed BOOLEAN NOT NULL DEFAULT FALSE,
-    viva_completed_at TIMESTAMPTZ,
-    viva_score NUMERIC(5,2) CHECK (viva_score IS NULL OR viva_score >= 0),
-    viva_ai_feedback TEXT,
+    interview_completed BOOLEAN NOT NULL DEFAULT FALSE,
+    interview_completed_at TIMESTAMPTZ,
+    interview_score NUMERIC(5,2) CHECK (interview_score IS NULL OR interview_score >= 0),
+    interview_ai_feedback TEXT,
     submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     CONSTRAINT uq_assignment_student UNIQUE (assignment_id, student_id)
 );
 
 -- 3.7. Bảng bài làm vấn đáp chi tiết của học sinh
-CREATE TABLE public.viva_answers (
+CREATE TABLE public.interview_answers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     submission_id UUID NOT NULL REFERENCES public.submissions(id) ON DELETE CASCADE,
     question_number INT NOT NULL CHECK (question_number > 0),
@@ -163,7 +164,7 @@ CREATE TABLE public.viva_answers (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    CONSTRAINT uq_viva_submission_question UNIQUE (submission_id, question_number)
+    CONSTRAINT uq_interview_submission_question UNIQUE (submission_id, question_number)
 );
 
 -- ============================================================================
@@ -181,7 +182,7 @@ CREATE INDEX idx_class_students_student_id ON public.class_students(student_id)
 CREATE INDEX idx_assignments_class_id ON public.assignments(class_id);
 CREATE INDEX idx_submissions_assignment_id ON public.submissions(assignment_id);
 CREATE INDEX idx_submissions_student_id ON public.submissions(student_id);
-CREATE INDEX idx_viva_answers_submission_id ON public.viva_answers(submission_id);
+CREATE INDEX idx_interview_answers_submission_id ON public.interview_answers(submission_id);
 
 -- ============================================================================
 -- 5. TRIGGERS ĐỒNG BỘ DỮ LIỆU, VAI TRÒ & MSSV
@@ -202,8 +203,8 @@ CREATE TRIGGER trg_classes_set_updated_at
     BEFORE UPDATE ON public.classes
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-CREATE TRIGGER trg_viva_answers_set_updated_at
-    BEFORE UPDATE ON public.viva_answers
+CREATE TRIGGER trg_interview_answers_set_updated_at
+    BEFORE UPDATE ON public.interview_answers
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- 5.2. Đảm bảo student_code luôn khớp với role (tránh lỗi chk_student_code_by_role)
@@ -414,7 +415,7 @@ AS $$
     );
 $$;
 
-CREATE OR REPLACE FUNCTION public.is_viva_submission_owner(p_submission_id UUID)
+CREATE OR REPLACE FUNCTION public.is_interview_submission_owner(p_submission_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -428,7 +429,7 @@ AS $$
     );
 $$;
 
-CREATE OR REPLACE FUNCTION public.is_viva_submission_lecturer(p_submission_id UUID)
+CREATE OR REPLACE FUNCTION public.is_interview_submission_lecturer(p_submission_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -442,7 +443,7 @@ AS $$
     );
 $$;
 
--- Bảo vệ điểm & nhận xét: sinh viên không thể tự sửa score/feedback/viva_score/viva_ai_feedback
+-- Bảo vệ điểm & nhận xét: sinh viên không thể tự sửa score/feedback/interview_score/interview_ai_feedback
 CREATE OR REPLACE FUNCTION public.guard_submission_fields()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -453,13 +454,13 @@ BEGIN
         IF TG_OP = 'INSERT' THEN
             NEW.score := NULL;
             NEW.feedback := NULL;
-            NEW.viva_score := NULL;
-            NEW.viva_ai_feedback := NULL;
+            NEW.interview_score := NULL;
+            NEW.interview_ai_feedback := NULL;
         ELSIF TG_OP = 'UPDATE' THEN
             NEW.score := OLD.score;
             NEW.feedback := OLD.feedback;
-            NEW.viva_score := OLD.viva_score;
-            NEW.viva_ai_feedback := OLD.viva_ai_feedback;
+            NEW.interview_score := OLD.interview_score;
+            NEW.interview_ai_feedback := OLD.interview_ai_feedback;
         END IF;
     END IF;
     RETURN NEW;
@@ -471,7 +472,7 @@ CREATE TRIGGER trg_submissions_guard_fields
     FOR EACH ROW EXECUTE FUNCTION public.guard_submission_fields();
 
 -- Bảo vệ kết quả chấm vấn đáp: sinh viên chỉ lưu câu hỏi và câu trả lời của mình
-CREATE OR REPLACE FUNCTION public.guard_viva_answer_fields()
+CREATE OR REPLACE FUNCTION public.guard_interview_answer_fields()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public
@@ -494,9 +495,9 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_viva_answers_guard_fields
-    BEFORE INSERT OR UPDATE ON public.viva_answers
-    FOR EACH ROW EXECUTE FUNCTION public.guard_viva_answer_fields();
+CREATE TRIGGER trg_interview_answers_guard_fields
+    BEFORE INSERT OR UPDATE ON public.interview_answers
+    FOR EACH ROW EXECUTE FUNCTION public.guard_interview_answer_fields();
 
 -- ============================================================================
 -- 7. HÀM RPC CHO AUTH VAI TRÒ & THÊM SINH VIÊN VÀO LỚP
@@ -735,7 +736,7 @@ ALTER TABLE public.classes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.class_students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.submissions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.viva_answers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.interview_answers ENABLE ROW LEVEL SECURITY;
 
 -- 8.1. Policies: profiles
 CREATE POLICY "profiles_select_self_or_authorized"
@@ -853,35 +854,35 @@ CREATE POLICY "submissions_delete_student_or_lecturer"
         OR public.is_assignment_lecturer(assignment_id)
     );
 
--- 8.7. Policies: viva_answers
-CREATE POLICY "viva_answers_select"
-    ON public.viva_answers FOR SELECT TO authenticated
+-- 8.7. Policies: interview_answers
+CREATE POLICY "interview_answers_select"
+    ON public.interview_answers FOR SELECT TO authenticated
     USING (
-        public.is_viva_submission_owner(submission_id)
-        OR public.is_viva_submission_lecturer(submission_id)
+        public.is_interview_submission_owner(submission_id)
+        OR public.is_interview_submission_lecturer(submission_id)
     );
 
-CREATE POLICY "viva_answers_insert"
-    ON public.viva_answers FOR INSERT TO authenticated
+CREATE POLICY "interview_answers_insert"
+    ON public.interview_answers FOR INSERT TO authenticated
     WITH CHECK (
-        public.is_viva_submission_owner(submission_id)
-        OR public.is_viva_submission_lecturer(submission_id)
+        public.is_interview_submission_owner(submission_id)
+        OR public.is_interview_submission_lecturer(submission_id)
     );
 
-CREATE POLICY "viva_answers_update"
-    ON public.viva_answers FOR UPDATE TO authenticated
+CREATE POLICY "interview_answers_update"
+    ON public.interview_answers FOR UPDATE TO authenticated
     USING (
-        public.is_viva_submission_owner(submission_id)
-        OR public.is_viva_submission_lecturer(submission_id)
+        public.is_interview_submission_owner(submission_id)
+        OR public.is_interview_submission_lecturer(submission_id)
     )
     WITH CHECK (
-        public.is_viva_submission_owner(submission_id)
-        OR public.is_viva_submission_lecturer(submission_id)
+        public.is_interview_submission_owner(submission_id)
+        OR public.is_interview_submission_lecturer(submission_id)
     );
 
-CREATE POLICY "viva_answers_delete_lecturer"
-    ON public.viva_answers FOR DELETE TO authenticated
-    USING (public.is_viva_submission_lecturer(submission_id));
+CREATE POLICY "interview_answers_delete_lecturer"
+    ON public.interview_answers FOR DELETE TO authenticated
+    USING (public.is_interview_submission_lecturer(submission_id));
 
 -- ============================================================================
 -- 9. CẤP QUYỀN THỰC THI CHO SUPABASE ROLES
@@ -896,8 +897,8 @@ GRANT EXECUTE ON FUNCTION public.is_enrolled_in_class(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_lecturer_of_my_class(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_assignment_lecturer(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_enrolled_in_assignment(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.is_viva_submission_owner(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.is_viva_submission_lecturer(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_interview_submission_owner(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_interview_submission_lecturer(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sync_initial_profile(TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.abort_unregistered_oauth_signin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.add_student_to_class_by_code(UUID, TEXT) TO authenticated;
