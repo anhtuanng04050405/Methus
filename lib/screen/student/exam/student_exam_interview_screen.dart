@@ -89,7 +89,10 @@ class _StudentExamInterviewScreenState
           nextRecords = [record];
         } else {
           nextRecords = [
-            nextRecords.first.copyWith(studentAnswer: answerText),
+            nextRecords.first.copyWith(
+              question: 'Đang phát triển',
+              studentAnswer: answerText,
+            ),
             ...nextRecords.skip(1),
           ];
         }
@@ -98,14 +101,8 @@ class _StudentExamInterviewScreenState
           records: nextRecords,
         );
       }
-      final updatedData = parsed.copyWith(
-        interviewCompleted: true,
-        interviewCompletedAt: now,
-        interviewRecords: nextRecords,
-      );
       await _submissionsService.update(
         widget.submission.id,
-        content: updatedData.encodeContent(),
         interviewCompleted: true,
         interviewCompletedAt: now,
       );

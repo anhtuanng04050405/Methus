@@ -299,11 +299,7 @@ class _StudentExamTakingScreenState extends State<StudentExamTakingScreen>
           assignmentId: widget.assignment.id,
           studentId: widget.studentProfile.id,
           content: finalData.encodeContent(),
-          quizAnswers: {
-            'answers': finalData.answers,
-            if (tfCopy.isNotEmpty) 'trueFalseAnswers': tfCopy,
-            if (selectedNumbers.isNotEmpty) 'questionNumbers': selectedNumbers,
-          },
+          quizAnswers: finalData.toQuizAnswersList(),
           autoScore: eval.autoScore,
           submitReason: effectiveReason,
         );

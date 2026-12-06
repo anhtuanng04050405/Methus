@@ -33,7 +33,7 @@ class SubmissionModel {
   final String studentId;
   final String? fileUrl;
   final String? content;
-  final Map<String, dynamic>? quizAnswers;
+  final Object? quizAnswers;
   final double? autoScore;
   final String? submitReason;
   final double? score;
@@ -78,7 +78,12 @@ class SubmissionModel {
       studentId: map['student_id']?.toString() ?? '',
       fileUrl: map['file_url']?.toString(),
       content: normalizedContent,
-      quizAnswers: rawQuiz is Map
+      quizAnswers: rawQuiz is List
+          ? rawQuiz
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+          : rawQuiz is Map
           ? Map<String, dynamic>.from(rawQuiz)
           : null,
       autoScore: (map['auto_score'] as num?)?.toDouble(),
@@ -264,7 +269,7 @@ class SubmissionsService {
     required String studentId,
     String? fileUrl,
     String? content,
-    Map<String, dynamic>? quizAnswers,
+    Object? quizAnswers,
     double? autoScore,
     String? submitReason,
   }) async {
@@ -333,7 +338,7 @@ class SubmissionsService {
     String? content,
     double? score,
     String? feedback,
-    Map<String, dynamic>? quizAnswers,
+    Object? quizAnswers,
     double? autoScore,
     String? submitReason,
     bool? interviewCompleted,

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:supabase_auth_ui/supabase_auth_ui.dart';
 
 /// Model ánh xạ một dòng trong bảng `public.assignments`.
@@ -33,12 +35,21 @@ class AssignmentModel {
 
   factory AssignmentModel.fromMap(Map<String, dynamic> map) {
     final rawQuestions = map['questions'];
+    final rawDescription = map['description'];
+    final String? parsedDescription;
+    if (rawDescription == null) {
+      parsedDescription = null;
+    } else if (rawDescription is Map || rawDescription is List) {
+      parsedDescription = jsonEncode(rawDescription);
+    } else {
+      parsedDescription = rawDescription.toString();
+    }
     return AssignmentModel(
       id: map['id']?.toString() ?? '',
       assignmentCode: _parseInt(map['assignment_code']),
       classId: map['class_id']?.toString() ?? '',
       title: map['title']?.toString() ?? '',
-      description: map['description']?.toString(),
+      description: parsedDescription,
       questionsJson: rawQuestions is List
           ? rawQuestions
                 .whereType<Map>()
@@ -107,6 +118,22 @@ class AssignmentsService {
     return row == null ? null : AssignmentModel.fromMap(row);
   }
 
+  /// Chuẩn hoá `description` thành dữ liệu JSONB thuần (object hoặc null) khi ghi vào Supabase.
+  static Object? _serializeDescriptionForDb(String? description) {
+    if (description == null) return null;
+    final trimmed = description.trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) {
+          return decoded.isEmpty ? null : decoded;
+        }
+      } catch (_) {}
+    }
+    return {'note': trimmed};
+  }
+
   /// Tạo bài tập mới. Để trống [assignmentCode] để PostgreSQL tự tăng (`1, 2, 3...`).
   Future<AssignmentModel> create({
     required String classId,
@@ -116,14 +143,14 @@ class AssignmentsService {
     double maxScore = 10.0,
     int? assignmentCode,
   }) async {
+    final serializedDescription = _serializeDescriptionForDb(description);
     final row = await _supabase
         .from('assignments')
         .insert({
           'assignment_code': ?assignmentCode,
           'class_id': classId,
           'title': title.trim(),
-          if (description != null && description.trim().isNotEmpty)
-            'description': description.trim(),
+          'description': ?serializedDescription,
           if (dueDate != null) 'due_date': dueDate.toUtc().toIso8601String(),
           'max_score': maxScore,
         })
@@ -144,7 +171,7 @@ class AssignmentsService {
     final basePayload = <String, dynamic>{
       if (title != null) 'title': title.trim(),
       if (description != null)
-        'description': description.trim().isEmpty ? null : description.trim(),
+        'description': _serializeDescriptionForDb(description),
       if (clearDueDate)
         'due_date': null
       else if (dueDate != null)

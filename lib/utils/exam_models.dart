@@ -133,7 +133,6 @@ class AssignmentExamConfig {
     this.trueFalseCount,
   });
 
-  static const String _envelopeKey = '_methusExamV1';
   static const int defaultDurationMinutes = 45;
 
   final String note;
@@ -364,17 +363,7 @@ class AssignmentExamConfig {
 
   String encodeDescription() {
     final trimmedNote = note.trim();
-    if (!hasQuestions &&
-        openAt == null &&
-        closeAt == null &&
-        durationMinutes == null &&
-        !shuffleQuestions &&
-        questionsPerExam == null &&
-        trueFalseCount == null) {
-      return trimmedNote;
-    }
-    return jsonEncode({
-      _envelopeKey: 1,
+    final payload = <String, dynamic>{
       if (trimmedNote.isNotEmpty) 'note': trimmedNote,
       if (openAt != null) 'openAt': openAt!.toUtc().toIso8601String(),
       if (closeAt != null) 'closeAt': closeAt!.toUtc().toIso8601String(),
@@ -387,17 +376,20 @@ class AssignmentExamConfig {
         'questionsPerExam': questionsPerExam,
       if (trueFalseCount != null && trueFalseCount! >= 0)
         'trueFalseCount': trueFalseCount,
-      if (questions.isNotEmpty)
-        'questions': questions.map((q) => q.toMap()).toList(),
-    });
+    };
+    if (payload.isEmpty) return '';
+    return jsonEncode(payload);
   }
 
   factory AssignmentExamConfig.fromAssignment(AssignmentModel assignment) {
+    final columnQuestions = assignment.questionsJson
+        .map(ExamQuestion.fromMap)
+        .toList();
     final raw = assignment.description?.trim() ?? '';
     if (raw.startsWith('{') && raw.endsWith('}')) {
       try {
         final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded[_envelopeKey] != null) {
+        if (decoded is Map) {
           final map = Map<String, dynamic>.from(decoded);
           final rawQuestions = map['questions'];
           final openAt = map['openAt'] == null
@@ -410,7 +402,7 @@ class AssignmentExamConfig {
           final shuffleQuestions = map['shuffleQuestions'] == true;
           final questionsPerExam = (map['questionsPerExam'] as num?)?.toInt();
           final trueFalseCount = (map['trueFalseCount'] as num?)?.toInt();
-          final parsedQuestions = rawQuestions is List
+          final legacyQuestions = rawQuestions is List
               ? rawQuestions
                     .whereType<Map>()
                     .map(
@@ -419,16 +411,16 @@ class AssignmentExamConfig {
                     )
                     .toList()
               : const <ExamQuestion>[];
-          final fallbackQuestions = parsedQuestions.isNotEmpty
-              ? parsedQuestions
-              : assignment.questionsJson.map(ExamQuestion.fromMap).toList();
+          final resolvedQuestions = columnQuestions.isNotEmpty
+              ? columnQuestions
+              : legacyQuestions;
           return AssignmentExamConfig(
-            note: map['note']?.toString() ?? '',
+            note: (map['note'] ?? map['text'])?.toString() ?? '',
             openAt: openAt,
             closeAt: closeAt,
             durationMinutes: durationMinutes,
             sourceFileName: map['fileName']?.toString(),
-            questions: fallbackQuestions,
+            questions: resolvedQuestions,
             shuffleQuestions: shuffleQuestions,
             questionsPerExam: questionsPerExam,
             trueFalseCount: trueFalseCount,
@@ -440,7 +432,7 @@ class AssignmentExamConfig {
     return AssignmentExamConfig(
       note: raw,
       closeAt: assignment.dueDate?.toLocal(),
-      questions: assignment.questionsJson.map(ExamQuestion.fromMap).toList(),
+      questions: columnQuestions,
     );
   }
 }
@@ -551,74 +543,220 @@ class StudentQuizSubmissionData {
     );
   }
 
+  /// Lưu bài làm trắc nghiệm & đúng/sai dưới dạng mảng JSONB có thứ tự theo đúng
+  /// `selectedQuestionNumbers` (VD: 32, 26, 9, ...), gộp chung đáp án trắc nghiệm
+  /// (`"A"`) và đúng/sai (`{"A": true, "B": false}`) vào cùng trường `answer`.
+  List<Map<String, dynamic>> toQuizAnswersList() {
+    final orderedNumbers = <int>[];
+    final seen = <int>{};
+
+    for (final qNum in selectedQuestionNumbers) {
+      if (seen.add(qNum)) orderedNumbers.add(qNum);
+    }
+
+    final extraNumbers = <int>[];
+    for (final key in [...answers.keys, ...trueFalseAnswers.keys]) {
+      final parsed = int.tryParse(key.trim());
+      if (parsed != null && seen.add(parsed)) {
+        extraNumbers.add(parsed);
+      }
+    }
+    extraNumbers.sort();
+    orderedNumbers.addAll(extraNumbers);
+
+    return orderedNumbers.map((qNum) {
+      final key = '$qNum';
+      final tfMap = trueFalseAnswers[key];
+      final picked = answers[key]?.trim();
+      final Object? answerValue;
+      if (tfMap != null && tfMap.isNotEmpty) {
+        final sortedKeys = tfMap.keys.toList()..sort();
+        answerValue = <String, bool>{
+          for (final k in sortedKeys) k: tfMap[k]!,
+        };
+      } else if (picked != null && picked.isNotEmpty) {
+        answerValue = picked.toUpperCase();
+      } else {
+        answerValue = null;
+      }
+      return <String, dynamic>{'question': qNum, 'answer': answerValue};
+    }).toList();
+  }
+
+  /// Chỉ lưu metadata bổ sung không có cột SQL riêng vào `submissions.content` (`JSONB`).
+  /// Không ghi lặp `answers`, `autoScore`, `submitReason`, `interview_*` hay `interviewRecords`.
   Map<String, dynamic> toPayloadMap() => {
-    _envelopeKey: 1,
-    'answers': answers,
-    if (trueFalseAnswers.isNotEmpty) 'trueFalseAnswers': trueFalseAnswers,
-    if (selectedQuestionNumbers.isNotEmpty)
-      'questionNumbers': selectedQuestionNumbers,
-    if (note.trim().isNotEmpty) 'note': note.trim(),
-    if (autoSubmitted) 'autoSubmitted': true,
-    if (submitReason != null && submitReason!.trim().isNotEmpty)
-      'submitReason': submitReason,
     if (startedAt != null) 'startedAt': startedAt!.toUtc().toIso8601String(),
-    if (submittedAt != null)
-      'submittedAt': submittedAt!.toUtc().toIso8601String(),
-    if (autoScore != null) 'autoScore': autoScore,
-    if (interviewCompleted) 'interviewCompleted': true,
-    if (interviewCompletedAt != null)
-      'interviewCompletedAt': interviewCompletedAt!.toUtc().toIso8601String(),
-    if (interviewScore != null) 'interviewScore': interviewScore,
-    if (interviewAiSummary != null && interviewAiSummary!.trim().isNotEmpty)
-      'interviewAiSummary': interviewAiSummary!.trim(),
-    if (interviewRecords.isNotEmpty)
-      'interviewRecords': interviewRecords.map((r) => r.toMap()).toList(),
+    if (note.trim().isNotEmpty) 'note': note.trim(),
   };
 
-  String encodeContent() => jsonEncode(toPayloadMap());
+  String encodeContent() {
+    final map = toPayloadMap();
+    if (map.isEmpty) return '';
+    return jsonEncode(map);
+  }
 
-  static StudentQuizSubmissionData? tryParse(String? rawContent) {
-    final raw = rawContent?.trim() ?? '';
-    if (!raw.startsWith('{') || !raw.endsWith('}')) return null;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map || decoded[_envelopeKey] == null) return null;
-      final rawAnswers = decoded['answers'];
+  static ({
+    Map<String, String> answers,
+    Map<String, Map<String, bool>> trueFalseAnswers,
+    List<int> selectedQuestionNumbers,
+    bool hasData,
+  })
+  _parseQuizAnswers(Object? raw) {
+    if (raw == null) {
+      return (
+        answers: const <String, String>{},
+        trueFalseAnswers: const <String, Map<String, bool>>{},
+        selectedQuestionNumbers: const <int>[],
+        hasData: false,
+      );
+    }
+
+    // Định dạng mảng JSONB mới: [{ "question": 32, "answer": "C" | {"A": true} | null }, ...]
+    if (raw is List) {
       final answers = <String, String>{};
-      if (rawAnswers is Map) {
-        for (final entry in rawAnswers.entries) {
-          final key = entry.key.toString().trim();
-          final val = entry.value?.toString().trim().toUpperCase() ?? '';
-          if (key.isNotEmpty && val.isNotEmpty) {
-            answers[key] = val;
+      final trueFalseAnswers = <String, Map<String, bool>>{};
+      final selectedQuestionNumbers = <int>[];
+      final seen = <int>{};
+
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final rawQ = item['question'] ?? item['number'] ?? item['q'];
+        final qNum = rawQ is num ? rawQ.toInt() : int.tryParse('$rawQ');
+        if (qNum == null) continue;
+        if (seen.add(qNum)) {
+          selectedQuestionNumbers.add(qNum);
+        }
+        final qKey = '$qNum';
+        final rawAns = item['answer'];
+        if (rawAns is Map) {
+          final inner = <String, bool>{};
+          for (final entry in rawAns.entries) {
+            final optKey = entry.key.toString().trim().toUpperCase();
+            if (optKey.isNotEmpty && entry.value is bool) {
+              inner[optKey] = entry.value as bool;
+            }
+          }
+          if (inner.isNotEmpty) {
+            trueFalseAnswers[qKey] = inner;
+          }
+        } else if (rawAns != null) {
+          final val = rawAns.toString().trim().toUpperCase();
+          if (val.isNotEmpty) {
+            answers[qKey] = val;
           }
         }
       }
-      final rawTrueFalse = decoded['trueFalseAnswers'];
-      final trueFalseAnswers = <String, Map<String, bool>>{};
-      if (rawTrueFalse is Map) {
-        for (final qEntry in rawTrueFalse.entries) {
-          final qKey = qEntry.key.toString().trim();
-          if (qKey.isEmpty || qEntry.value is! Map) continue;
+
+      return (
+        answers: answers,
+        trueFalseAnswers: trueFalseAnswers,
+        selectedQuestionNumbers: selectedQuestionNumbers,
+        hasData: selectedQuestionNumbers.isNotEmpty,
+      );
+    }
+
+    // Tương thích ngược định dạng object cũ: { "answers": {...}, "trueFalseAnswers": {...}, "questionNumbers": [...] }
+    if (raw is! Map || raw.isEmpty) {
+      return (
+        answers: const <String, String>{},
+        trueFalseAnswers: const <String, Map<String, bool>>{},
+        selectedQuestionNumbers: const <int>[],
+        hasData: false,
+      );
+    }
+
+    final rawAnswers = raw['answers'];
+    if (rawAnswers is List) {
+      return _parseQuizAnswers(rawAnswers);
+    }
+
+    final answers = <String, String>{};
+    final trueFalseAnswers = <String, Map<String, bool>>{};
+    if (rawAnswers is Map) {
+      for (final entry in rawAnswers.entries) {
+        final key = entry.key.toString().trim();
+        if (key.isEmpty) continue;
+        if (entry.value is Map) {
           final inner = <String, bool>{};
-          for (final optEntry in (qEntry.value as Map).entries) {
+          for (final optEntry in (entry.value as Map).entries) {
             final optKey = optEntry.key.toString().trim().toUpperCase();
             if (optKey.isNotEmpty && optEntry.value is bool) {
               inner[optKey] = optEntry.value as bool;
             }
           }
           if (inner.isNotEmpty) {
-            trueFalseAnswers[qKey] = inner;
+            trueFalseAnswers[key] = inner;
+          }
+        } else {
+          final val = entry.value?.toString().trim().toUpperCase() ?? '';
+          if (val.isNotEmpty) {
+            answers[key] = val;
           }
         }
       }
-      final rawQuestionNumbers = decoded['questionNumbers'];
-      final selectedQuestionNumbers = rawQuestionNumbers is List
-          ? rawQuestionNumbers
-                .map((e) => (e is num) ? e.toInt() : int.tryParse(e.toString()))
-                .whereType<int>()
-                .toList()
-          : const <int>[];
+    }
+
+    final rawTrueFalse = raw['trueFalseAnswers'];
+    if (rawTrueFalse is Map) {
+      for (final qEntry in rawTrueFalse.entries) {
+        final qKey = qEntry.key.toString().trim();
+        if (qKey.isEmpty || qEntry.value is! Map) continue;
+        final inner = <String, bool>{};
+        for (final optEntry in (qEntry.value as Map).entries) {
+          final optKey = optEntry.key.toString().trim().toUpperCase();
+          if (optKey.isNotEmpty && optEntry.value is bool) {
+            inner[optKey] = optEntry.value as bool;
+          }
+        }
+        if (inner.isNotEmpty) {
+          trueFalseAnswers[qKey] = inner;
+        }
+      }
+    }
+
+    final rawQuestionNumbers = raw['questionNumbers'];
+    final selectedQuestionNumbers = rawQuestionNumbers is List
+        ? rawQuestionNumbers
+              .map((e) => (e is num) ? e.toInt() : int.tryParse(e.toString()))
+              .whereType<int>()
+              .toList()
+        : const <int>[];
+
+    final hasData =
+        raw.containsKey('answers') ||
+        raw.containsKey('trueFalseAnswers') ||
+        raw.containsKey('questionNumbers');
+
+    return (
+      answers: answers,
+      trueFalseAnswers: trueFalseAnswers,
+      selectedQuestionNumbers: selectedQuestionNumbers,
+      hasData: hasData,
+    );
+  }
+
+  static StudentQuizSubmissionData? tryParse(String? rawContent) {
+    final raw = rawContent?.trim() ?? '';
+    if (!raw.startsWith('{') || !raw.endsWith('}')) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final isQuizPayload =
+          decoded[_envelopeKey] != null ||
+          decoded.containsKey('startedAt') ||
+          decoded.containsKey('answers') ||
+          decoded.containsKey('trueFalseAnswers') ||
+          decoded.containsKey('questionNumbers') ||
+          decoded.containsKey('autoScore') ||
+          decoded.containsKey('submitReason') ||
+          decoded.containsKey('interviewCompleted') ||
+          decoded.containsKey('interviewRecords') ||
+          decoded.containsKey('vivaCompleted') ||
+          decoded.containsKey('vivaRecords');
+      if (!isQuizPayload) return null;
+
+      final parsedQuiz = _parseQuizAnswers(decoded);
       final rawInterviewRecords =
           decoded['interviewRecords'] ?? decoded['vivaRecords'];
       final interviewRecords = rawInterviewRecords is List
@@ -634,9 +772,9 @@ class StudentQuizSubmissionData {
       final rawInterviewCompletedAt =
           decoded['interviewCompletedAt'] ?? decoded['vivaCompletedAt'];
       return StudentQuizSubmissionData(
-        answers: answers,
-        trueFalseAnswers: trueFalseAnswers,
-        selectedQuestionNumbers: selectedQuestionNumbers,
+        answers: parsedQuiz.answers,
+        trueFalseAnswers: parsedQuiz.trueFalseAnswers,
+        selectedQuestionNumbers: parsedQuiz.selectedQuestionNumbers,
         note: decoded['note']?.toString() ?? '',
         autoSubmitted: decoded['autoSubmitted'] == true,
         submitReason: decoded['submitReason']?.toString(),
@@ -666,34 +804,70 @@ class StudentQuizSubmissionData {
     }
   }
 
-  /// Kết hợp dữ liệu từ các cột SQL mới trên [SubmissionModel] và `content` JSON.
+  /// Kết hợp dữ liệu chuẩn từ các cột SQL chuyên biệt (`quiz_answers`, `auto_score`,
+  /// `submit_reason`, `submitted_at`, `interview_*`, bảng `interview_answers`) và metadata
+  /// gọn trong `content` (`startedAt`, `note`), đồng thời tương thích ngược dữ liệu cũ.
   static StudentQuizSubmissionData? resolveFromSubmission(
     SubmissionModel sub,
   ) {
-    final parsed = tryParse(sub.content);
-    final hasSqlInterview = sub.interviewCompleted ||
+    final parsedQuiz = _parseQuizAnswers(sub.quizAnswers);
+    final parsedContent = tryParse(sub.content);
+    final hasSqlMeta =
+        sub.autoScore != null ||
+        (sub.submitReason != null && sub.submitReason!.trim().isNotEmpty);
+    final hasSqlInterview =
+        sub.interviewCompleted ||
         sub.interviewScore != null ||
         (sub.interviewAiFeedback != null &&
             sub.interviewAiFeedback!.trim().isNotEmpty) ||
         sub.interviewAnswers.isNotEmpty;
-    if (parsed == null && !hasSqlInterview) return null;
 
-    final base = parsed ?? const StudentQuizSubmissionData(answers: {});
+    if (!parsedQuiz.hasData &&
+        !hasSqlMeta &&
+        !hasSqlInterview &&
+        parsedContent == null) {
+      return null;
+    }
+
+    final effectiveReason =
+        (sub.submitReason != null && sub.submitReason!.trim().isNotEmpty)
+        ? sub.submitReason
+        : parsedContent?.submitReason;
+    final effectiveAutoSubmitted =
+        effectiveReason == reasonTimeout ||
+        effectiveReason == reasonLeftScreen ||
+        (parsedContent?.autoSubmitted == true);
     final effectiveRecords = sub.interviewAnswers.isNotEmpty
         ? sub.interviewAnswers
-        : base.interviewRecords;
+        : (parsedContent?.interviewRecords ?? const <InterviewQuestionRecord>[]);
     final effectiveSummary =
         (sub.interviewAiFeedback != null &&
             sub.interviewAiFeedback!.trim().isNotEmpty)
         ? sub.interviewAiFeedback
-        : base.interviewAiSummary;
-    return base.copyWith(
-      autoScore: sub.autoScore ?? base.autoScore,
-      submitReason: sub.submitReason ?? base.submitReason,
-      interviewCompleted: sub.interviewCompleted || base.interviewCompleted,
+        : parsedContent?.interviewAiSummary;
+
+    return StudentQuizSubmissionData(
+      answers: parsedQuiz.hasData
+          ? parsedQuiz.answers
+          : (parsedContent?.answers ?? const <String, String>{}),
+      trueFalseAnswers: parsedQuiz.hasData
+          ? parsedQuiz.trueFalseAnswers
+          : (parsedContent?.trueFalseAnswers ??
+                const <String, Map<String, bool>>{}),
+      selectedQuestionNumbers: parsedQuiz.selectedQuestionNumbers.isNotEmpty
+          ? parsedQuiz.selectedQuestionNumbers
+          : (parsedContent?.selectedQuestionNumbers ?? const <int>[]),
+      note: parsedContent?.note ?? '',
+      autoSubmitted: effectiveAutoSubmitted,
+      submitReason: effectiveReason,
+      startedAt: parsedContent?.startedAt,
+      submittedAt: sub.submittedAt ?? parsedContent?.submittedAt,
+      autoScore: sub.autoScore ?? parsedContent?.autoScore,
+      interviewCompleted:
+          sub.interviewCompleted || (parsedContent?.interviewCompleted == true),
       interviewCompletedAt:
-          sub.interviewCompletedAt ?? base.interviewCompletedAt,
-      interviewScore: sub.interviewScore ?? base.interviewScore,
+          sub.interviewCompletedAt ?? parsedContent?.interviewCompletedAt,
+      interviewScore: sub.interviewScore ?? parsedContent?.interviewScore,
       interviewAiSummary: effectiveSummary,
       interviewRecords: effectiveRecords,
     );

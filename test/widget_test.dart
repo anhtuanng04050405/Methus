@@ -959,6 +959,7 @@ void main() {
           classId: _classId,
           title: 'Đề đã đóng',
           description: closedConfig.encodeDescription(),
+          questionsJson: questions.map((q) => q.toMap()).toList(),
           maxScore: 10,
         ),
         AssignmentModel(
@@ -967,6 +968,7 @@ void main() {
           classId: _classId,
           title: 'Đề đang mở',
           description: openConfig.encodeDescription(),
+          questionsJson: questions.map((q) => q.toMap()).toList(),
           maxScore: 10,
         ),
       ]);
@@ -1243,6 +1245,7 @@ void main() {
         classId: _classId,
         title: 'Đề ôn Giải tích 1',
         description: examConfig.encodeDescription(),
+        questionsJson: examConfig.questions.map((q) => q.toMap()).toList(),
         maxScore: 10,
         createdAt: now.subtract(const Duration(days: 2)),
       );
@@ -1252,6 +1255,7 @@ void main() {
         classId: _classId,
         title: 'Giới hạn hàm số',
         description: examConfig.encodeDescription(),
+        questionsJson: examConfig.questions.map((q) => q.toMap()).toList(),
         maxScore: 10,
         createdAt: now.subtract(const Duration(days: 1)),
       );
@@ -1262,24 +1266,23 @@ void main() {
       ]);
       final fakeSubmissions = _FakeSubmissionsService();
       // Bài 1 đã hoàn thành vấn đáp, đúng câu 1 (A), sai câu 2 (chọn A thay vì B)
-      await fakeSubmissions.create(
+      final sub1 = await fakeSubmissions.create(
         assignmentId: completedAssignment.id,
         studentId: _studentId,
-        content: const StudentQuizSubmissionData(
+        quizAnswers: const StudentQuizSubmissionData(
           answers: {'1': 'A', '2': 'A'},
-          autoScore: 5.0,
-          interviewCompleted: true,
-        ).encodeContent(),
+        ).toQuizAnswersList(),
+        autoScore: 5.0,
       );
+      await fakeSubmissions.update(sub1.id, interviewCompleted: true);
       // Bài 2 chưa hoàn thành vấn đáp
       await fakeSubmissions.create(
         assignmentId: pendingVivaAssignment.id,
         studentId: _studentId,
-        content: const StudentQuizSubmissionData(
+        quizAnswers: const StudentQuizSubmissionData(
           answers: {'1': 'B', '2': 'A'},
-          autoScore: 0.0,
-          interviewCompleted: false,
-        ).encodeContent(),
+        ).toQuizAnswersList(),
+        autoScore: 0.0,
       );
 
       await tester.pumpWidget(
@@ -1387,22 +1390,21 @@ void main() {
       ]);
       final fakeSubmissions = _FakeSubmissionsService();
       // Bài 1 đã hoàn thành cả vấn đáp -> tính hoàn thành (1/3 = 33%)
-      await fakeSubmissions.create(
+      final homeSub1 = await fakeSubmissions.create(
         assignmentId: 'a-1',
         studentId: _studentId,
-        content: const StudentQuizSubmissionData(
+        quizAnswers: const StudentQuizSubmissionData(
           answers: {'1': 'A'},
-          interviewCompleted: true,
-        ).encodeContent(),
+        ).toQuizAnswersList(),
       );
+      await fakeSubmissions.update(homeSub1.id, interviewCompleted: true);
       // Bài 2 chưa xong vấn đáp -> chưa tính hoàn thành
       await fakeSubmissions.create(
         assignmentId: 'a-2',
         studentId: _studentId,
-        content: const StudentQuizSubmissionData(
+        quizAnswers: const StudentQuizSubmissionData(
           answers: {'1': 'B'},
-          interviewCompleted: false,
-        ).encodeContent(),
+        ).toQuizAnswersList(),
       );
 
       await tester.pumpWidget(
@@ -1491,19 +1493,23 @@ void main() {
         classId: _classId,
         title: 'Đề vấn đáp Giải tích',
         description: examConfig.encodeDescription(),
+        questionsJson: examConfig.questions.map((q) => q.toMap()).toList(),
         maxScore: 10,
       );
 
       final fakeAssignments = _FakeAssignmentsService([assignment]);
       final fakeSubmissions = _FakeSubmissionsService();
-      await fakeSubmissions.create(
+      final createdVivaReview = await fakeSubmissions.create(
         assignmentId: assignment.id,
         studentId: _studentId,
-        content: const StudentQuizSubmissionData(
+        quizAnswers: const StudentQuizSubmissionData(
           answers: {'1': 'A'},
-          autoScore: 10.0,
-          interviewCompleted: true,
-        ).encodeContent(),
+        ).toQuizAnswersList(),
+        autoScore: 10.0,
+      );
+      await fakeSubmissions.update(
+        createdVivaReview.id,
+        interviewCompleted: true,
       );
 
       await tester.pumpWidget(
@@ -1539,33 +1545,35 @@ void main() {
       expect(find.text('Đánh giá của AI'), findsOneWidget);
       expect(find.text('Đang phát triển'), findsOneWidget);
 
-      // Kiểm tra mục Câu sai hiển thị câu vấn đáp sai khi có dữ liệu vivaRecords
+      // Kiểm tra mục Câu sai hiển thị câu vấn đáp sai khi có dữ liệu interviewAnswers
       final vivaSub = SubmissionModel(
         id: 'sub-viva-wrong',
         assignmentId: assignment.id,
         studentId: _studentId,
-        content: const StudentQuizSubmissionData(
+        quizAnswers: const StudentQuizSubmissionData(
           answers: {'1': 'A'},
-          autoScore: 10.0,
-          interviewCompleted: true,
-          interviewRecords: [
-            InterviewQuestionRecord(
-              number: 1,
-              question: 'Vì sao lim(sin x / x) = 1?',
-              studentAnswer: 'Vì sin x ~ x khi x -> 0.',
-              isCorrect: true,
-            ),
-            InterviewQuestionRecord(
-              number: 2,
-              question: 'Có dùng tương đương sin(3x) ~ 3x trong hiệu được không?',
-              studentAnswer: 'Có thể thay trực tiếp.',
-              expectedAnswer: 'Không được thay trong hiệu khi triệt tiêu bậc 1.',
-              isCorrect: false,
-            ),
-          ],
-        ).encodeContent(),
+        ).toQuizAnswersList(),
+        autoScore: 10.0,
+        interviewCompleted: true,
+        interviewAnswers: const [
+          InterviewQuestionRecord(
+            number: 1,
+            question: 'Vì sao lim(sin x / x) = 1?',
+            studentAnswer: 'Vì sin x ~ x khi x -> 0.',
+            isCorrect: true,
+          ),
+          InterviewQuestionRecord(
+            number: 2,
+            question: 'Có dùng tương đương sin(3x) ~ 3x trong hiệu được không?',
+            studentAnswer: 'Có thể thay trực tiếp.',
+            expectedAnswer: 'Không được thay trong hiệu khi triệt tiêu bậc 1.',
+            isCorrect: false,
+          ),
+        ],
       );
-      final vivaQuizData = StudentQuizSubmissionData.tryParse(vivaSub.content)!;
+      final vivaQuizData = StudentQuizSubmissionData.resolveFromSubmission(
+        vivaSub,
+      )!;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1631,6 +1639,7 @@ void main() {
         classId: _classId,
         title: 'Kiểm tra Đúng Sai & Vấn đáp',
         description: tfConfig.encodeDescription(),
+        questionsJson: tfConfig.questions.map((q) => q.toMap()).toList(),
         maxScore: 10,
       );
       final fakeSubmissions = _FakeSubmissionsService();
@@ -1982,6 +1991,46 @@ void main() {
       expect(find.textContaining('Câu 1.'), findsWidgets);
     },
   );
+
+  test(
+    'quiz_answers serializes as ordered JSONB array merging single-choice, true/false, and null unanswered',
+    () {
+      const data = StudentQuizSubmissionData(
+        selectedQuestionNumbers: [32, 26, 9, 23, 5],
+        answers: {'5': 'A', '9': 'B', '32': 'C'},
+        trueFalseAnswers: {
+          '23': {'B': false, 'A': true, 'C': true},
+        },
+      );
+
+      final encoded = data.toQuizAnswersList();
+      expect(encoded, [
+        {'question': 32, 'answer': 'C'},
+        {'question': 26, 'answer': null},
+        {'question': 9, 'answer': 'B'},
+        {
+          'question': 23,
+          'answer': {'A': true, 'B': false, 'C': true},
+        },
+        {'question': 5, 'answer': 'A'},
+      ]);
+
+      final sub = SubmissionModel(
+        id: 'sub-ordered',
+        assignmentId: 'a-1',
+        studentId: _studentId,
+        quizAnswers: encoded,
+        autoScore: 6.0,
+        submitReason: StudentQuizSubmissionData.reasonManual,
+      );
+      final resolved = StudentQuizSubmissionData.resolveFromSubmission(sub)!;
+      expect(resolved.selectedQuestionNumbers, [32, 26, 9, 23, 5]);
+      expect(resolved.answers, {'32': 'C', '9': 'B', '5': 'A'});
+      expect(resolved.trueFalseAnswers, {
+        '23': {'A': true, 'B': false, 'C': true},
+      });
+    },
+  );
 }
 
 class _FakeClassStudentsService extends ClassStudentsService {
@@ -2044,7 +2093,7 @@ class _FakeSubmissionsService extends SubmissionsService {
     required String studentId,
     String? fileUrl,
     String? content,
-    Map<String, dynamic>? quizAnswers,
+    Object? quizAnswers,
     double? autoScore,
     String? submitReason,
   }) async {
@@ -2074,7 +2123,7 @@ class _FakeSubmissionsService extends SubmissionsService {
     String? content,
     double? score,
     String? feedback,
-    Map<String, dynamic>? quizAnswers,
+    Object? quizAnswers,
     double? autoScore,
     String? submitReason,
     bool? interviewCompleted,

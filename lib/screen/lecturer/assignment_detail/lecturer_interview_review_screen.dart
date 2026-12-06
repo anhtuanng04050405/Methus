@@ -149,15 +149,8 @@ class _LecturerInterviewReviewScreenState
     if (newScore == null || !mounted) return;
     setState(() => _isSaving = true);
     try {
-      final base = resolved ?? const StudentQuizSubmissionData(answers: {});
-      final updatedData = base.copyWith(
-        interviewCompleted: true,
-        interviewScore: newScore,
-        interviewRecords: _records,
-      );
       final updated = await _submissionsService.update(
         _submission.id,
-        content: updatedData.encodeContent(),
         interviewCompleted: true,
         interviewScore: newScore,
       );
@@ -282,17 +275,10 @@ class _LecturerInterviewReviewScreenState
           )
           .toList();
 
-      final resolved =
-          StudentQuizSubmissionData.resolveFromSubmission(_submission) ??
-          const StudentQuizSubmissionData(answers: {});
-      final updatedData = resolved.copyWith(interviewRecords: nextRecords);
-      final updatedSub = await _submissionsService.update(
-        _submission.id,
-        content: updatedData.encodeContent(),
-      );
+      final latestSub = await _submissionsService.getById(_submission.id);
       if (!mounted) return;
       setState(() {
-        _submission = updatedSub;
+        if (latestSub != null) _submission = latestSub;
         _records = nextRecords;
         _isSaving = false;
         _changed = true;
