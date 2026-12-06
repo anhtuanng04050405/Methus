@@ -474,7 +474,6 @@ class _AuthPageState extends State<AuthPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     return Scaffold(
       backgroundColor: _bgSurface,
@@ -495,22 +494,6 @@ class _AuthPageState extends State<AuthPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (!SupabaseConfig.isConfigured) ...[
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: colorScheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            'Chưa cấu hình SUPABASE_URL và SUPABASE_PUBLISHABLE_KEY trong lib/config/supabase_config.dart.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSecondaryContainer,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 28,

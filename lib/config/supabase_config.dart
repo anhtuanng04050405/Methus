@@ -2,16 +2,12 @@ import 'package:supabase_auth_ui/supabase_auth_ui.dart';
 
 /// Supabase and Google OAuth configuration for demo_app.
 ///
-/// Replace the fallback placeholder values below with your Supabase project's
-/// credentials (Project Settings -> API), or pass them via `--dart-define`:
+/// Credentials can be overridden via `--dart-define`:
 /// ```
 /// flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_PUBLISHABLE_KEY=...
 /// ```
 class SupabaseConfig {
   const SupabaseConfig._();
-
-  static const String _placeholderUrl = 'https://YOUR_PROJECT_ID.supabase.co';
-  static const String _placeholderKey = 'YOUR_SUPABASE_PUBLISHABLE_KEY';
 
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
@@ -39,12 +35,6 @@ class SupabaseConfig {
 
   /// Custom URL scheme used for mobile OAuth callbacks.
   static const String oauthRedirectUrl = 'io.supabase.demoapp://login-callback';
-
-  static bool get isConfigured =>
-      supabaseUrl != _placeholderUrl &&
-      supabasePublishableKey != _placeholderKey &&
-      supabaseUrl.isNotEmpty &&
-      supabasePublishableKey.isNotEmpty;
 
   static NativeGoogleAuthConfig? get nativeGoogleAuthConfig {
     if (googleWebClientId.isEmpty && googleIosClientId.isEmpty) {

@@ -447,16 +447,18 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
                                 ),
                               ),
                               clipBehavior: Clip.antiAlias,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  IntrinsicHeight(
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Expanded(
-                                          child: InkWell(
+                              child: IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          InkWell(
                                             key: const ValueKey(
                                               'appendDocxButton',
                                             ),
@@ -556,96 +558,139 @@ class _LecturerExamSessionTabState extends State<LecturerExamSessionTab> {
                                               ),
                                             ),
                                           ),
-                                        ),
-                                        Container(
-                                          width: 1,
-                                          color: const Color(0xFFB7D8BA),
-                                        ),
-                                        InkWell(
-                                          key: const ValueKey(
-                                            'toggleReimportOptionsButton',
-                                          ),
-                                          onTap: widget.isImportingDocx
-                                              ? null
-                                              : () => setState(
-                                                  () => _isReimportExpanded =
-                                                      !_isReimportExpanded,
+                                          if (_isReimportExpanded) ...[
+                                            const Divider(
+                                              height: 1,
+                                              color: Color(0xFFB7D8BA),
+                                            ),
+                                            InkWell(
+                                              key: const ValueKey(
+                                                'reimportDocxOptionButton',
+                                              ),
+                                              onTap: widget.isImportingDocx
+                                                  ? null
+                                                  : () => _confirmReimportDocx(
+                                                      questions.length,
+                                                    ),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 12,
+                                                    ),
+                                                child: Row(
+                                                  children: [
+                                                    Container(
+                                                      width: 38,
+                                                      height: 38,
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                          0xFFB91C1C,
+                                                        ).withValues(
+                                                          alpha: 0.12,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              10,
+                                                            ),
+                                                      ),
+                                                      alignment:
+                                                          Alignment.center,
+                                                      child: const Icon(
+                                                        Icons
+                                                            .restart_alt_rounded,
+                                                        color: Color(
+                                                          0xFFB91C1C,
+                                                        ),
+                                                        size: 20,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 10),
+                                                    const Expanded(
+                                                      child: Column(
+                                                        mainAxisAlignment:
+                                                            MainAxisAlignment
+                                                                .center,
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                          Text(
+                                                            'Nhập lại đề trắc nghiệm từ file Word',
+                                                            maxLines: 2,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              color: Color(
+                                                                0xFFB91C1C,
+                                                              ),
+                                                              fontSize: 13.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                              height: 1.25,
+                                                            ),
+                                                          ),
+                                                          SizedBox(height: 3),
+                                                          Text(
+                                                            'Xoá bộ câu hỏi hiện tại và tải file mới',
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              color:
+                                                                  MethusSubpageAppBar
+                                                                      .textMuted,
+                                                              fontSize: 11.5,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
+                                              ),
                                             ),
-                                            child: Icon(
-                                              _isReimportExpanded
-                                                  ? Icons
-                                                        .keyboard_arrow_up_rounded
-                                                  : Icons
-                                                        .keyboard_arrow_down_rounded,
-                                              color: MethusSubpageAppBar
-                                                  .forestGreen,
-                                              size: 22,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                          ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  if (_isReimportExpanded) ...[
-                                    const Divider(
-                                      height: 1,
-                                      color: Color(0xFFB7D8BA),
+                                    Container(
+                                      width: 1,
+                                      color: const Color(0xFFB7D8BA),
                                     ),
-                                    Padding(
-                                      padding: const EdgeInsets.all(8),
-                                      child: InkWell(
-                                        key: const ValueKey(
-                                          'reimportDocxOptionButton',
+                                    InkWell(
+                                      key: const ValueKey(
+                                        'toggleReimportOptionsButton',
+                                      ),
+                                      onTap: widget.isImportingDocx
+                                          ? null
+                                          : () => setState(
+                                              () => _isReimportExpanded =
+                                                  !_isReimportExpanded,
+                                            ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
                                         ),
-                                        borderRadius: BorderRadius.circular(10),
-                                        onTap: widget.isImportingDocx
-                                            ? null
-                                            : () => _confirmReimportDocx(
-                                                questions.length,
-                                              ),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 9,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFEF2F2),
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                            border: Border.all(
-                                              color: const Color(0xFFFECACA),
-                                            ),
-                                          ),
-                                          child: const Row(
-                                            children: [
-                                              Icon(
-                                                Icons.restart_alt_rounded,
-                                                size: 18,
-                                                color: Color(0xFFB91C1C),
-                                              ),
-                                              SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  'Nhập lại đề trắc nghiệm từ file Word',
-                                                  style: TextStyle(
-                                                    color: Color(0xFFB91C1C),
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
+                                        child: Center(
+                                          child: Icon(
+                                            _isReimportExpanded
+                                                ? Icons
+                                                      .keyboard_arrow_up_rounded
+                                                : Icons
+                                                      .keyboard_arrow_down_rounded,
+                                            color:
+                                                MethusSubpageAppBar.forestGreen,
+                                            size: 22,
                                           ),
                                         ),
                                       ),
                                     ),
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                     ),

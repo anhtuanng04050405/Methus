@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:demo_app/config/supabase_config.dart';
 import 'package:demo_app/l10n/vi_supabase_auth_localizations.dart';
 import 'package:demo_app/main.dart';
 import 'package:demo_app/screen/account_settings_screen.dart';
@@ -314,8 +313,6 @@ void main() {
     await tester.tap(find.text('Bắt đầu'));
     await tester.pumpAndSettle();
 
-    expect(SupabaseConfig.isConfigured, isTrue);
-    expect(find.textContaining('Chưa cấu hình'), findsNothing);
     // Ở tab Đăng nhập không hiển thị bộ chọn vai trò tài khoản.
     expect(find.text('Vai trò tài khoản'), findsNothing);
     expect(find.text('Đăng nhập'), findsWidgets);
