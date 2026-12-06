@@ -82,7 +82,7 @@ class _StudentExamInterviewScreenState
         final record = InterviewQuestionRecord(
           submissionId: widget.submission.id,
           number: 1,
-          question: 'Giải thích & bảo vệ bài làm: ${widget.assignment.title}',
+          question: 'Đang phát triển',
           studentAnswer: answerText,
         );
         if (nextRecords.isEmpty) {

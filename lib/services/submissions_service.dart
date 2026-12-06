@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:demo_app/services/profiles_service.dart';
 import 'package:demo_app/utils/interview_models.dart';
 import 'package:supabase_auth_ui/supabase_auth_ui.dart';
@@ -63,12 +65,19 @@ class SubmissionModel {
         : const <InterviewQuestionRecord>[];
     final rawCompletedAt =
         map['interview_completed_at'] ?? map['viva_completed_at'];
+    final rawContent = map['content'];
+    String? normalizedContent;
+    if (rawContent is Map || rawContent is List) {
+      normalizedContent = jsonEncode(rawContent);
+    } else if (rawContent != null) {
+      normalizedContent = rawContent.toString();
+    }
     return SubmissionModel(
       id: map['id']?.toString() ?? '',
       assignmentId: map['assignment_id']?.toString() ?? '',
       studentId: map['student_id']?.toString() ?? '',
       fileUrl: map['file_url']?.toString(),
-      content: map['content']?.toString(),
+      content: normalizedContent,
       quizAnswers: rawQuiz is Map
           ? Map<String, dynamic>.from(rawQuiz)
           : null,
@@ -237,6 +246,19 @@ class SubmissionsService {
     }
   }
 
+  static Object? _serializeContentForDb(String? content) {
+    if (content == null) return null;
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return null;
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+        (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      try {
+        return jsonDecode(trimmed);
+      } catch (_) {}
+    }
+    return {'text': trimmed};
+  }
+
   Future<SubmissionModel> create({
     required String assignmentId,
     required String studentId,
@@ -246,13 +268,13 @@ class SubmissionsService {
     double? autoScore,
     String? submitReason,
   }) async {
+    final serializedContent = _serializeContentForDb(content);
     final basePayload = <String, dynamic>{
       'assignment_id': assignmentId,
       'student_id': studentId,
       if (fileUrl != null && fileUrl.trim().isNotEmpty)
         'file_url': fileUrl.trim(),
-      if (content != null && content.trim().isNotEmpty)
-        'content': content.trim(),
+      'content': ?serializedContent,
     };
     final v2Payload = <String, dynamic>{
       ...basePayload,
@@ -295,9 +317,7 @@ class SubmissionsService {
             'file_url': fileUrl != null && fileUrl.trim().isNotEmpty
                 ? fileUrl.trim()
                 : null,
-            'content': content != null && content.trim().isNotEmpty
-                ? content.trim()
-                : null,
+            'content': _serializeContentForDb(content),
             'submitted_at': DateTime.now().toUtc().toIso8601String(),
           },
           onConflict: 'assignment_id,student_id',
@@ -324,8 +344,7 @@ class SubmissionsService {
     final basePayload = <String, dynamic>{
       if (fileUrl != null)
         'file_url': fileUrl.trim().isEmpty ? null : fileUrl.trim(),
-      if (content != null)
-        'content': content.trim().isEmpty ? null : content.trim(),
+      if (content != null) 'content': _serializeContentForDb(content),
       'score': ?score,
       if (feedback != null)
         'feedback': feedback.trim().isEmpty ? null : feedback.trim(),

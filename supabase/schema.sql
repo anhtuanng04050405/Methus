@@ -134,7 +134,7 @@ CREATE TABLE public.submissions (
     assignment_id UUID NOT NULL REFERENCES public.assignments(id) ON DELETE CASCADE,
     student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     file_url TEXT,
-    content TEXT,
+    content JSONB,
     quiz_answers JSONB NOT NULL DEFAULT '{}'::jsonb,
     auto_score NUMERIC(5,2) CHECK (auto_score IS NULL OR auto_score >= 0),
     submit_reason VARCHAR(30)
@@ -155,7 +155,7 @@ CREATE TABLE public.interview_answers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     submission_id UUID NOT NULL REFERENCES public.submissions(id) ON DELETE CASCADE,
     question_number INT NOT NULL CHECK (question_number > 0),
-    question_text TEXT NOT NULL,
+    question_text TEXT NOT NULL DEFAULT 'Đang phát triển',
     student_answer TEXT,
     expected_answer TEXT,
     is_correct BOOLEAN,
